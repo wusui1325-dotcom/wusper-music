@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#080808" id="metaThemeColor" />
-  <meta name="description" content="Wusper Music — 輕量、零廣告、快速啟動的現代黑白平面流線體音樂播放器，支援無損/杜比、EQ 與背景播放" />
+  <meta name="description" content="Wusper Music — 輕量、零廣告、快速啟動的現代黑白平面流線體音樂播放器，支援無損/杜比、EQ、播放清單與背景播放" />
   <title>Wusper Music</title>
   <link rel="icon" type="image/svg+xml" href="/icon.svg" />
   <link rel="manifest" href="/manifest.json" />
@@ -68,12 +68,37 @@
             <span>最愛</span>
             <em class="badge" id="countFav">0</em>
           </button>
+          <button class="nav-pill" data-tab="playlists" role="tab" aria-selected="false">
+            <svg class="ico" viewBox="0 0 24 24"><path d="M3 6h14M3 12h14M3 18h8"/><path d="M19 15v6M16 18h6"/></svg>
+            <span>播放清單</span>
+            <em class="badge" id="countPlaylists">0</em>
+          </button>
           <button class="nav-pill" data-tab="queue" role="tab" aria-selected="false">
             <svg class="ico" viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h10"/><path d="M17 14l4 2.5-4 2.5v-5z"/></svg>
             <span>佇列</span>
             <em class="badge" id="countQueue">0</em>
           </button>
         </nav>
+
+        <!-- Playlist Selector Strip (visible on Playlists tab) -->
+        <div class="playlist-bar hidden" id="playlistBar">
+          <div class="playlist-pills" id="playlistPills"></div>
+          <div class="playlist-bar-actions" id="playlistActions">
+            <button class="pill-btn sm primary" id="btnNewPlaylist" title="建立新播放清單">
+              <svg class="ico xs" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+              <span>新建清單</span>
+            </button>
+            <button class="icon-btn sm hidden" id="btnPlayPlaylist" title="播放此清單" aria-label="播放此清單">
+              <svg class="ico xs" viewBox="0 0 24 24"><path d="M7 4.5l13 7.5-13 7.5v-15z" fill="currentColor" stroke="none"/></svg>
+            </button>
+            <button class="icon-btn sm hidden" id="btnRenamePlaylist" title="重新命名清單" aria-label="重新命名清單">
+              <svg class="ico xs" viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg>
+            </button>
+            <button class="icon-btn sm hidden" id="btnDeletePlaylist" title="刪除此清單" aria-label="刪除此清單">
+              <svg class="ico xs" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+            </button>
+          </div>
+        </div>
 
         <!-- Search & Utility Bar -->
         <div class="toolbar">
@@ -103,9 +128,9 @@
             <div class="empty-icon">
               <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/><path d="M12 3a9 9 0 0 1 9 9"/></svg>
             </div>
-            <h2>純粹聆聽，零干擾</h2>
-            <p>拖放 FLAC / WAV / ALAC / Dolby (AC3/EC3) / MP3 / M4A / OGG 到此處，自動解析音質與取樣率，支援 5 段 EQ 與背景播放。</p>
-            <div class="empty-actions">
+            <h2 id="emptyTitle">純粹聆聽，零干擾</h2>
+            <p id="emptyDesc">拖放 FLAC / WAV / ALAC / Dolby (AC3/EC3) / MP3 / M4A / OGG 到此處，自動解析音質與取樣率，支援播放清單、5 段 EQ 與背景播放。</p>
+            <div class="empty-actions" id="emptyActions">
               <button class="pill-btn primary" id="btnEmptyImport">
                 <svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
                 <span>選擇音訊檔案</span>
@@ -142,9 +167,14 @@
               <h2 id="nowTitle">尚未播放曲目</h2>
               <p id="nowArtist">匯入音訊或點選列表開始播放</p>
             </div>
-            <button class="icon-btn" id="btnNowFav" title="加入最愛" aria-label="加入最愛">
-              <svg class="ico" viewBox="0 0 24 24"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
-            </button>
+            <div class="now-meta-actions">
+              <button class="icon-btn sm" id="btnNowAddPl" title="加入播放清單" aria-label="加入播放清單">
+                <svg class="ico xs" viewBox="0 0 24 24"><path d="M3 6h14M3 12h14M3 18h8"/><path d="M19 15v6M16 18h6"/></svg>
+              </button>
+              <button class="icon-btn sm" id="btnNowFav" title="加入最愛" aria-label="加入最愛">
+                <svg class="ico xs" viewBox="0 0 24 24"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
+              </button>
+            </div>
           </div>
 
           <!-- Capsule Progress Bar -->
@@ -201,6 +231,31 @@
         </div>
       </aside>
     </main>
+  </div>
+
+  <!-- Playlist Picker / Creator Modal -->
+  <div class="modal-backdrop hidden" id="playlistModal" role="dialog" aria-modal="true" aria-labelledby="plModalTitle">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="plModalTitle">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M3 6h14M3 12h14M3 18h8"/><path d="M19 15v6M16 18h6"/></svg>
+          <span id="plModalHeading">加入播放清單</span>
+        </h3>
+        <button class="icon-btn sm" id="btnClosePlModal" aria-label="關閉">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <div class="pl-picker-list" id="plPickerList"></div>
+
+      <form id="newPlForm" class="pl-create-row">
+        <input type="text" id="newPlNameInput" placeholder="輸入新清單名稱..." maxlength="40" required />
+        <button type="submit" class="pill-btn sm primary">
+          <svg class="ico xs" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+          <span>建立</span>
+        </button>
+      </form>
+    </div>
   </div>
 
   <!-- 5-Band Interactive Equalizer Modal -->
@@ -274,7 +329,7 @@
     </div>
   </div>
 
-  <!-- Hidden File Inputs (Supports Lossless & Dolby extensions) -->
+  <!-- Hidden File Inputs -->
   <input type="file" id="fileInput" accept="audio/*,.flac,.wav,.alac,.aiff,.aif,.ac3,.ec3,.eac3,.m4a,.mp3,.ogg,.opus,.aac" multiple hidden />
   <input type="file" id="folderInput" accept="audio/*,.flac,.wav,.alac,.aiff,.aif,.ac3,.ec3,.eac3,.m4a,.mp3,.ogg,.opus,.aac" webkitdirectory directory multiple hidden />
 

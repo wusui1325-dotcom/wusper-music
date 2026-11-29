@@ -14,6 +14,7 @@ import android.text.Editable
 import android.text.TextWatcher
 import android.view.LayoutInflater
 import android.view.View
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
@@ -55,8 +56,10 @@ class MainActivity : AppCompatActivity() {
     private val allTracks = mutableListOf<Track>()
     private val importedTracks = mutableListOf<Track>()
     private var favoriteIds = mutableSetOf<String>()
+    private var playlists = mutableListOf<Playlist>()
+    private var activePlaylistId: String? = null
 
-    private var showingFavoritesOnly = false
+    private var currentTab = 0 // 0 = all, 1 = favorites, 2 = playlists
     private var searchQuery = ""
     private var isUserSeeking = false
     private var isFullPlayerOpen = false
@@ -105,31 +108,20 @@ class MainActivity : AppCompatActivity() {
     }
 
     private val playerListener = object : Player.Listener {
-        override fun onIsPlayingChanged(isPlaying: Boolean) {
-            updatePlayPauseIcons(isPlaying)
-        }
-
+        override fun onIsPlayingChanged(isPlaying: Boolean) { updatePlayPauseIcons(isPlaying) }
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             updateNowPlayingFromController()
             refreshDisplayedTracks()
         }
-
-        override fun onTracksChanged(tracks: Tracks) {
-            updateQualityDisplay()
-        }
-
+        override fun onTracksChanged(tracks: Tracks) { updateQualityDisplay() }
         override fun onPlaybackStateChanged(playbackState: Int) {
             updateNowPlayingFromController()
             updateQualityDisplay()
         }
-
         override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
             binding.btnFullShuffle.isSelected = shuffleModeEnabled
         }
-
-        override fun onRepeatModeChanged(repeatMode: Int) {
-            updateRepeatUi(repeatMode)
-        }
+        override fun onRepeatModeChanged(repeatMode: Int) { updateRepeatUi(repeatMode) }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -142,11 +134,15 @@ class MainActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         favoriteIds = repo.getFavoriteIds()
+        playlists = repo.getPlaylists()
+        activePlaylistId = playlists.firstOrNull()?.id
+
         setupBackHandler()
         setupRecycler()
         setupControls()
         updateThemeIcon()
         updateEqButtonUi()
+        renderPlaylistBar()
         requestAudioPermissionAndScan()
     }
 
@@ -171,9 +167,8 @@ class MainActivity : AppCompatActivity() {
     private fun setupBackHandler() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (isFullPlayerOpen) {
-                    closeFullPlayer()
-                } else {
+                if (isFullPlayerOpen) closeFullPlayer()
+                else {
                     isEnabled = false
                     onBackPressedDispatcher.onBackPressed()
                 }
@@ -214,21 +209,25 @@ class MainActivity : AppCompatActivity() {
     private fun setupRecycler() {
         adapter = TrackAdapter(
             onTrackClick = { track -> playTrack(track) },
-            onFavoriteClick = { track -> toggleFavorite(track.id) }
+            onFavoriteClick = { track -> toggleFavorite(track.id) },
+            onPlaylistClick = { track -> showPlaylistPickerDialog(track.id) }
         )
         binding.rvTracks.layoutManager = LinearLayoutManager(this)
         binding.rvTracks.adapter = adapter
     }
 
+    private fun selectTab(tabIndex: Int) {
+        currentTab = tabIndex
+        binding.tabAll.isSelected = tabIndex == 0
+        binding.tabFavorites.isSelected = tabIndex == 1
+        binding.tabPlaylists.isSelected = tabIndex == 2
+        renderPlaylistBar()
+        refreshDisplayedTracks()
+    }
+
     private fun setupControls() {
-        binding.btnImport.setOnClickListener {
-            openDocumentsLauncher.launch(arrayOf("audio/*"))
-        }
-
-        binding.btnScan.setOnClickListener {
-            requestAudioPermissionAndScan()
-        }
-
+        binding.btnImport.setOnClickListener { openDocumentsLauncher.launch(arrayOf("audio/*")) }
+        binding.btnScan.setOnClickListener { requestAudioPermissionAndScan() }
         binding.btnTheme.setOnClickListener {
             val next = (repo.getThemeMode() + 1) % 3
             repo.setThemeMode(next)
@@ -243,18 +242,30 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.tabAll.isSelected = true
-        binding.tabAll.setOnClickListener {
-            showingFavoritesOnly = false
-            binding.tabAll.isSelected = true
-            binding.tabFavorites.isSelected = false
-            refreshDisplayedTracks()
-        }
+        binding.tabAll.setOnClickListener { selectTab(0) }
+        binding.tabFavorites.setOnClickListener { selectTab(1) }
+        binding.tabPlaylists.setOnClickListener { selectTab(2) }
 
-        binding.tabFavorites.setOnClickListener {
-            showingFavoritesOnly = true
-            binding.tabAll.isSelected = false
-            binding.tabFavorites.isSelected = true
-            refreshDisplayedTracks()
+        binding.btnNewPlaylist.setOnClickListener { showCreatePlaylistDialog(null) }
+        binding.btnRenamePlaylist.setOnClickListener {
+            val pl = getActivePlaylist() ?: return@setOnClickListener
+            showRenamePlaylistDialog(pl)
+        }
+        binding.btnDeletePlaylist.setOnClickListener {
+            val pl = getActivePlaylist() ?: return@setOnClickListener
+            AlertDialog.Builder(this)
+                .setTitle("刪除播放清單")
+                .setMessage("確定要刪除「${pl.name}」嗎？（不會刪除裝置內的音訊檔案）")
+                .setPositiveButton("刪除") { _, _ ->
+                    playlists.removeAll { it.id == pl.id }
+                    activePlaylistId = playlists.firstOrNull()?.id
+                    repo.savePlaylists(playlists)
+                    renderPlaylistBar()
+                    refreshDisplayedTracks()
+                    Toast.makeText(this, "已刪除「${pl.name}」", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("取消", null)
+                .show()
         }
 
         binding.etSearch.addTextChangedListener(object : TextWatcher {
@@ -272,10 +283,15 @@ class MainActivity : AppCompatActivity() {
         binding.btnMiniPlayPause.setOnClickListener { togglePlayPause() }
         binding.btnMiniNext.setOnClickListener { controller?.seekToNextMediaItem() }
 
-        // Full-Screen Single-Track Player actions
+        // Full-Screen Player actions
         binding.btnCollapseFull.setOnClickListener { closeFullPlayer() }
         binding.btnFullEqTop.setOnClickListener { showEqDialog() }
         binding.btnFullEqChip.setOnClickListener { showEqDialog() }
+        binding.btnFullAddPlaylist.setOnClickListener {
+            val activeId = controller?.currentMediaItem?.mediaId
+            if (activeId != null) showPlaylistPickerDialog(activeId)
+            else Toast.makeText(this, "尚未播放曲目", Toast.LENGTH_SHORT).show()
+        }
         binding.btnFullFav.setOnClickListener {
             val activeId = controller?.currentMediaItem?.mediaId ?: return@setOnClickListener
             toggleFavorite(activeId)
@@ -339,17 +355,136 @@ class MainActivity : AppCompatActivity() {
         })
     }
 
+    // --- Playlist Management ---
+    private fun getActivePlaylist(): Playlist? = playlists.find { it.id == activePlaylistId }
+
+    private fun renderPlaylistBar() {
+        val visible = currentTab == 2
+        binding.playlistBar.visibility = if (visible) View.VISIBLE else View.GONE
+        if (!visible) return
+
+        if (playlists.isNotEmpty() && getActivePlaylist() == null) {
+            activePlaylistId = playlists.first().id
+        }
+        val activePl = getActivePlaylist()
+        binding.btnRenamePlaylist.visibility = if (activePl != null) View.VISIBLE else View.GONE
+        binding.btnDeletePlaylist.visibility = if (activePl != null) View.VISIBLE else View.GONE
+
+        binding.playlistPillsContainer.removeAllViews()
+        val combinedIds = getCombinedTracks().map { it.id }.toSet()
+
+        for (pl in playlists) {
+            val validCount = pl.trackIds.count { combinedIds.contains(it) }
+            val pill = TextView(this).apply {
+                text = "${pl.name} ($validCount)"
+                textSize = 12f
+                isSelected = pl.id == activePlaylistId
+                setPadding(28, 12, 28, 12)
+                setBackgroundResource(R.drawable.bg_pill_selectable)
+                setTextColor(ContextCompat.getColorStateList(this@MainActivity, R.color.selector_pill_text))
+                val lp = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+                lp.marginEnd = 14
+                layoutParams = lp
+                setOnClickListener {
+                    activePlaylistId = pl.id
+                    renderPlaylistBar()
+                    refreshDisplayedTracks()
+                }
+            }
+            binding.playlistPillsContainer.addView(pill)
+        }
+    }
+
+    private fun showCreatePlaylistDialog(autoAddTrackId: String?) {
+        val input = EditText(this).apply {
+            hint = "輸入播放清單名稱..."
+            setSingleLine(true)
+            setPadding(44, 28, 44, 28)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("新建播放清單")
+            .setView(input)
+            .setPositiveButton("建立") { _, _ ->
+                val name = input.text.toString().trim()
+                if (name.isNotEmpty()) {
+                    val pl = Playlist(
+                        id = "pl_${System.currentTimeMillis()}",
+                        name = name,
+                        trackIds = if (autoAddTrackId != null) mutableListOf(autoAddTrackId) else mutableListOf()
+                    )
+                    playlists.add(0, pl)
+                    activePlaylistId = pl.id
+                    repo.savePlaylists(playlists)
+                    renderPlaylistBar()
+                    refreshDisplayedTracks()
+                    val msg = if (autoAddTrackId != null) "已建立「$name」並加入曲目" else "已建立「$name」"
+                    Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun showRenamePlaylistDialog(pl: Playlist) {
+        val input = EditText(this).apply {
+            setText(pl.name)
+            setSingleLine(true)
+            setPadding(44, 28, 44, 28)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("重新命名播放清單")
+            .setView(input)
+            .setPositiveButton("確定") { _, _ ->
+                val next = input.text.toString().trim()
+                if (next.isNotEmpty()) {
+                    pl.name = next
+                    repo.savePlaylists(playlists)
+                    renderPlaylistBar()
+                    Toast.makeText(this, "已更名為「$next」", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun showPlaylistPickerDialog(trackId: String) {
+        if (playlists.isEmpty()) {
+            showCreatePlaylistDialog(trackId)
+            return
+        }
+        val names = playlists.map { it.name }.toTypedArray()
+        val checked = playlists.map { it.trackIds.contains(trackId) }.toBooleanArray()
+
+        AlertDialog.Builder(this)
+            .setTitle("加入播放清單")
+            .setMultiChoiceItems(names, checked) { _, which, isChecked ->
+                val pl = playlists[which]
+                if (isChecked) {
+                    if (!pl.trackIds.contains(trackId)) pl.trackIds.add(trackId)
+                } else {
+                    pl.trackIds.remove(trackId)
+                }
+                repo.savePlaylists(playlists)
+                renderPlaylistBar()
+                refreshDisplayedTracks()
+            }
+            .setNeutralButton("＋ 新建清單") { _, _ ->
+                showCreatePlaylistDialog(trackId)
+            }
+            .setPositiveButton("完成", null)
+            .show()
+    }
+
     private fun openFullPlayer() {
         if (isFullPlayerOpen) return
         isFullPlayerOpen = true
         binding.fullPlayerOverlay.visibility = View.VISIBLE
         binding.fullPlayerOverlay.translationY = binding.root.height.toFloat().coerceAtLeast(600f)
         binding.fullPlayerOverlay.alpha = 0f
-        binding.fullPlayerOverlay.animate()
-            .translationY(0f)
-            .alpha(1f)
-            .setDuration(240L)
-            .start()
+        binding.fullPlayerOverlay.animate().translationY(0f).alpha(1f).setDuration(240L).start()
         updateNowPlayingFromController()
         updateQualityDisplay()
     }
@@ -361,17 +496,13 @@ class MainActivity : AppCompatActivity() {
             .translationY(binding.root.height.toFloat().coerceAtLeast(600f))
             .alpha(0f)
             .setDuration(200L)
-            .withEndAction {
-                binding.fullPlayerOverlay.visibility = View.GONE
-            }
+            .withEndAction { binding.fullPlayerOverlay.visibility = View.GONE }
             .start()
     }
 
     private fun showEqDialog() {
         val view = LayoutInflater.from(this).inflate(R.layout.dialog_eq, null)
-        val dialog = AlertDialog.Builder(this)
-            .setView(view)
-            .create()
+        val dialog = AlertDialog.Builder(this).setView(view).create()
         dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
 
         val btnToggle = view.findViewById<TextView>(R.id.btnEqMasterToggle)
@@ -387,9 +518,7 @@ class MainActivity : AppCompatActivity() {
         fun syncDialogUi() {
             btnToggle.text = if (AudioEqEngine.enabled) "開啟" else "關閉"
             btnToggle.isSelected = AudioEqEngine.enabled
-            presetViews.forEachIndexed { idx, tv ->
-                tv.isSelected = AudioEqEngine.presetIndex == idx
-            }
+            presetViews.forEachIndexed { idx, tv -> tv.isSelected = AudioEqEngine.presetIndex == idx }
             sliders.forEachIndexed { idx, sb ->
                 val g = AudioEqEngine.gainsDb[idx]
                 sb.progress = ((g + 12f) * 2f).toInt().coerceIn(0, 48)
@@ -398,7 +527,6 @@ class MainActivity : AppCompatActivity() {
             updateEqButtonUi()
         }
 
-        // Build Preset Pills
         AudioEqEngine.presets.forEachIndexed { idx, preset ->
             val pill = TextView(this).apply {
                 text = preset.name
@@ -421,7 +549,6 @@ class MainActivity : AppCompatActivity() {
             presetContainer.addView(pill)
         }
 
-        // Build 5-Band Sliders
         AudioEqEngine.bandLabels.forEachIndexed { idx, freqLabel ->
             val row = LayoutInflater.from(this).inflate(R.layout.item_eq_band, bandContainer, false)
             val tvFreq = row.findViewById<TextView>(R.id.tvBandFreq)
@@ -429,7 +556,7 @@ class MainActivity : AppCompatActivity() {
             val tvVal = row.findViewById<TextView>(R.id.tvBandVal)
 
             tvFreq.text = freqLabel
-            sb.max = 48 // -12.0dB to +12.0dB in 0.5dB steps
+            sb.max = 48
             sb.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                     if (fromUser) {
@@ -450,16 +577,8 @@ class MainActivity : AppCompatActivity() {
             bandContainer.addView(row)
         }
 
-        btnToggle.setOnClickListener {
-            AudioEqEngine.setEnabled(this, !AudioEqEngine.enabled)
-            syncDialogUi()
-        }
-
-        btnReset.setOnClickListener {
-            AudioEqEngine.applyPreset(this, 0)
-            syncDialogUi()
-        }
-
+        btnToggle.setOnClickListener { AudioEqEngine.setEnabled(this, !AudioEqEngine.enabled); syncDialogUi() }
+        btnReset.setOnClickListener { AudioEqEngine.applyPreset(this, 0); syncDialogUi() }
         btnDone.setOnClickListener { dialog.dismiss() }
 
         syncDialogUi()
@@ -467,11 +586,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateEqButtonUi() {
-        val label = AudioEqEngine.currentLabel()
-        val active = AudioEqEngine.isModified()
-        binding.btnFullEqChip.text = label
-        binding.btnFullEqChip.isSelected = active
-        binding.btnFullEqTop.isSelected = active
+        binding.btnFullEqChip.text = AudioEqEngine.currentLabel()
+        binding.btnFullEqChip.isSelected = AudioEqEngine.isModified()
+        binding.btnFullEqTop.isSelected = AudioEqEngine.isModified()
     }
 
     private fun togglePlayPause() {
@@ -509,6 +626,7 @@ class MainActivity : AppCompatActivity() {
             val scanned = repo.scanDeviceAudio()
             allTracks.clear()
             allTracks.addAll(scanned)
+            renderPlaylistBar()
             refreshDisplayedTracks()
         }
     }
@@ -521,8 +639,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun getFilteredTracks(): List<Track> {
-        var list = getCombinedTracks()
-        if (showingFavoritesOnly) list = list.filter { favoriteIds.contains(it.id) }
+        val combined = getCombinedTracks()
+        var list = when (currentTab) {
+            1 -> combined.filter { favoriteIds.contains(it.id) }
+            2 -> {
+                val pl = getActivePlaylist()
+                if (pl == null) emptyList()
+                else pl.trackIds.mapNotNull { tid -> combined.find { it.id == tid } }
+            }
+            else -> combined
+        }
         if (searchQuery.isNotEmpty()) {
             val q = searchQuery.lowercase()
             list = list.filter {
@@ -540,8 +666,14 @@ class MainActivity : AppCompatActivity() {
         val activeId = controller?.currentMediaItem?.mediaId
         adapter.submit(filtered, activeId, favoriteIds)
         binding.tvEmpty.visibility = if (filtered.isEmpty()) View.VISIBLE else View.GONE
+        binding.tvEmpty.text = when {
+            currentTab == 2 && getActivePlaylist() == null -> "尚無播放清單\n點擊上方「新建」建立專屬清單"
+            currentTab == 2 -> "此播放清單尚無曲目\n在「全部」點擊歌曲右側的清單圖示即可加入"
+            else -> "尚未找到音樂檔案\n點擊右上角匯入本機無損／杜比／MP3 音訊，或重新掃描"
+        }
         binding.tabAll.text = "全部 (${getCombinedTracks().size})"
         binding.tabFavorites.text = "最愛 (${favoriteIds.size})"
+        binding.tabPlaylists.text = "清單 (${playlists.size})"
     }
 
     private fun toggleFavorite(id: String) {

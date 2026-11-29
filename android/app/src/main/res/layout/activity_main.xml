@@ -120,6 +120,7 @@
                 android:id="@+id/tabFavorites"
                 android:layout_width="wrap_content"
                 android:layout_height="36dp"
+                android:layout_marginEnd="8dp"
                 android:background="@drawable/bg_pill_selectable"
                 android:drawablePadding="6dp"
                 android:gravity="center"
@@ -130,6 +131,88 @@
                 android:textStyle="bold"
                 app:drawableStartCompat="@drawable/ic_heart"
                 app:drawableTint="@color/selector_pill_text" />
+
+            <TextView
+                android:id="@+id/tabPlaylists"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:background="@drawable/bg_pill_selectable"
+                android:drawablePadding="6dp"
+                android:gravity="center"
+                android:paddingHorizontal="14dp"
+                android:text="清單 (0)"
+                android:textColor="@color/selector_pill_text"
+                android:textSize="13sp"
+                android:textStyle="bold"
+                app:drawableStartCompat="@drawable/ic_playlist"
+                app:drawableTint="@color/selector_pill_text" />
+        </LinearLayout>
+
+        <!-- Playlist Selector Strip -->
+        <LinearLayout
+            android:id="@+id/playlistBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_capsule_surface"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="8dp"
+            android:paddingVertical="6dp"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/btnNewPlaylist"
+                android:layout_width="wrap_content"
+                android:layout_height="32dp"
+                android:layout_marginEnd="8dp"
+                android:background="@drawable/bg_pill_primary"
+                android:drawablePadding="4dp"
+                android:gravity="center"
+                android:paddingHorizontal="12dp"
+                android:text="新建"
+                android:textColor="@color/accent_fg"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                app:drawableStartCompat="@drawable/ic_add"
+                app:drawableTint="@color/accent_fg" />
+
+            <HorizontalScrollView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:scrollbars="none">
+
+                <LinearLayout
+                    android:id="@+id/playlistPillsContainer"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal" />
+            </HorizontalScrollView>
+
+            <ImageButton
+                android:id="@+id/btnRenamePlaylist"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:layout_marginStart="4dp"
+                android:background="@drawable/bg_icon_circle"
+                android:contentDescription="重新命名清單"
+                android:padding="7dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_edit"
+                app:tint="@color/fg" />
+
+            <ImageButton
+                android:id="@+id/btnDeletePlaylist"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:layout_marginStart="4dp"
+                android:background="@drawable/bg_icon_circle"
+                android:contentDescription="刪除清單"
+                android:padding="7dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_trash"
+                app:tint="@color/fg" />
         </LinearLayout>
 
         <!-- Search Capsule -->
@@ -417,6 +500,18 @@
                     android:textColor="@color/fg_muted"
                     android:textSize="14sp" />
             </LinearLayout>
+
+            <ImageButton
+                android:id="@+id/btnFullAddPlaylist"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_marginEnd="8dp"
+                android:background="@drawable/bg_icon_circle"
+                android:contentDescription="加入播放清單"
+                android:padding="10dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_playlist"
+                app:tint="@color/fg" />
 
             <ImageButton
                 android:id="@+id/btnFullFav"

@@ -23,7 +23,7 @@
     <LinearLayout
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginHorizontal="12dp"
+        android:layout_marginHorizontal="10dp"
         android:layout_weight="1"
         android:orientation="vertical">
 
@@ -45,24 +45,35 @@
             android:ellipsize="end"
             android:maxLines="1"
             android:textColor="@color/fg_muted"
-            android:textSize="12sp" />
+            android:textSize="11.5sp" />
     </LinearLayout>
 
     <TextView
         android:id="@+id/tvDuration"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginEnd="6dp"
+        android:layout_marginEnd="4dp"
         android:textColor="@color/fg_muted"
-        android:textSize="12sp" />
+        android:textSize="11.5sp" />
+
+    <ImageButton
+        android:id="@+id/btnRowPlaylist"
+        android:layout_width="32dp"
+        android:layout_height="32dp"
+        android:background="@android:color/transparent"
+        android:contentDescription="加入播放清單"
+        android:padding="6dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/ic_playlist"
+        app:tint="@color/fg_muted" />
 
     <ImageButton
         android:id="@+id/btnRowFav"
-        android:layout_width="34dp"
-        android:layout_height="34dp"
+        android:layout_width="32dp"
+        android:layout_height="32dp"
         android:background="@android:color/transparent"
-        android:contentDescription="Favorite"
-        android:padding="7dp"
+        android:contentDescription="最愛"
+        android:padding="6dp"
         android:scaleType="fitCenter"
         android:src="@drawable/ic_heart"
         app:tint="@color/fg" />

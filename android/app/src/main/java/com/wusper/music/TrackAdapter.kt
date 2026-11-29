@@ -7,7 +7,8 @@ import com.wusper.music.databinding.ItemTrackBinding
 
 class TrackAdapter(
     private val onTrackClick: (Track) -> Unit,
-    private val onFavoriteClick: (Track) -> Unit
+    private val onFavoriteClick: (Track) -> Unit,
+    private val onPlaylistClick: (Track) -> Unit
 ) : RecyclerView.Adapter<TrackAdapter.VH>() {
 
     private var items: List<Track> = emptyList()
@@ -46,6 +47,7 @@ class TrackAdapter(
             root.isSelected = isActive
             root.setOnClickListener { onTrackClick(track) }
             btnRowFav.setOnClickListener { onFavoriteClick(track) }
+            btnRowPlaylist.setOnClickListener { onPlaylistClick(track) }
         }
     }
 

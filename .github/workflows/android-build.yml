@@ -1,4 +1,4 @@
-name: Build Android APK
+name: Build & Release Android APK
 
 on:
   push:
@@ -15,6 +15,13 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Extract version from build.gradle.kts
+        id: ver
+        run: |
+          VER=$(grep -oP 'versionName\s*=\s*"\K[^"]+' android/app/build.gradle.kts)
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VER" >> "$GITHUB_OUTPUT"
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -26,30 +33,33 @@ jobs:
         with:
           gradle-version: 8.7
 
-      - name: Build lightweight Release APK
+      - name: Decode persistent release keystore
+        run: |
+          echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/wusper-music-release.jks"
+
+      - name: Build signed Release APK
         working-directory: android
+        env:
+          KEYSTORE_FILE: ${{ runner.temp }}/wusper-music-release.jks
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: gradle assembleRelease --no-daemon
 
-      - name: Rename APK
+      - name: Prepare APK artifact
         run: |
-          cp android/app/build/outputs/apk/release/app-release.apk wusper-music-v1.1.0.apk
+          cp android/app/build/outputs/apk/release/app-release.apk "wusper-music-v${{ steps.ver.outputs.version }}.apk"
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: wusper-music-apk
-          path: wusper-music-v1.1.0.apk
+          name: wusper-music-apk-v${{ steps.ver.outputs.version }}
+          path: wusper-music-v${{ steps.ver.outputs.version }}.apk
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1.0
-          name: Wusper Music v1.1.0
-          body: |
-            ### v1.1.0 更新內容
-            - **自動跟隨系統主題**（自動 / 純黑 / 純白三段切換）
-            - **音質與取樣率偵測**（即時顯示 HI-RES / 無損 / DOLBY / HQ、取樣率 kHz、位元深度與位元率）
-            - **杜比與無損高解析支援**（啟用 Float 高精度音訊輸出與系統空間音訊 / Dolby Atmos / FLAC / ALAC / WAV 解碼）
-            - **5 段硬體等化器 (EQ)**（支援原音／重低音／人聲／清澈／空間預設與自訂頻段）
-            - **單曲全螢幕播放器**（點擊底部迷你播放列展開全螢幕沉浸介面、內嵌專輯封面與完整控制）
-          files: wusper-music-v1.1.0.apk
+          tag_name: ${{ steps.ver.outputs.tag }}
+          name: Wusper Music ${{ steps.ver.outputs.tag }}
+          generate_release_notes: true
+          files: wusper-music-v${{ steps.ver.outputs.version }}.apk

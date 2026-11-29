@@ -13,6 +13,8 @@ import android.provider.MediaStore
 import android.provider.OpenableColumns
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 
 class MusicRepository(private val context: Context) {
 
@@ -191,6 +193,44 @@ class MusicRepository(private val context: Context) {
 
     fun saveFavoriteIds(ids: Set<String>) {
         prefs.edit().putStringSet("favorites", ids).apply()
+    }
+
+    fun getPlaylists(): MutableList<Playlist> {
+        val raw = prefs.getString("playlists_json", "[]") ?: "[]"
+        val out = mutableListOf<Playlist>()
+        try {
+            val arr = JSONArray(raw)
+            for (i in 0 until arr.length()) {
+                val obj = arr.getJSONObject(i)
+                val id = obj.optString("id")
+                val name = obj.optString("name")
+                val idsJson = obj.optJSONArray("trackIds")
+                val ids = mutableListOf<String>()
+                if (idsJson != null) {
+                    for (j in 0 until idsJson.length()) {
+                        ids.add(idsJson.getString(j))
+                    }
+                }
+                if (id.isNotBlank() && name.isNotBlank()) {
+                    out.add(Playlist(id, name, ids))
+                }
+            }
+        } catch (_: Exception) {}
+        return out
+    }
+
+    fun savePlaylists(playlists: List<Playlist>) {
+        val arr = JSONArray()
+        for (pl in playlists) {
+            val obj = JSONObject()
+            obj.put("id", pl.id)
+            obj.put("name", pl.name)
+            val ids = JSONArray()
+            for (tid in pl.trackIds) ids.put(tid)
+            obj.put("trackIds", ids)
+            arr.put(obj)
+        }
+        prefs.edit().putString("playlists_json", arr.toString()).apply()
     }
 
     fun getThemeMode(): Int = prefs.getInt("theme_mode", THEME_AUTO)
