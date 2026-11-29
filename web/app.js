@@ -1321,7 +1321,12 @@
     applyEqGains();
     setupMediaSessionHandlers();
     audio.volume = state.volume;
-    if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.getRegistrations().then((regs) => regs.forEach((r) => r.unregister())).catch(() => {});
+    }
+    if ('caches' in window) {
+      caches.keys().then((keys) => keys.forEach((k) => caches.delete(k))).catch(() => {});
+    }
     try {
       const saved = await dbGetAllTracks();
       state.tracks = saved.sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0));
