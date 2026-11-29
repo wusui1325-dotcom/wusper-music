@@ -1,0 +1,59 @@
+package com.wusper.music
+
+import android.view.LayoutInflater
+import android.view.ViewGroup
+import androidx.recyclerview.widget.RecyclerView
+import com.wusper.music.databinding.ItemTrackBinding
+
+class TrackAdapter(
+    private val onTrackClick: (Track) -> Unit,
+    private val onFavoriteClick: (Track) -> Unit
+) : RecyclerView.Adapter<TrackAdapter.VH>() {
+
+    private var items: List<Track> = emptyList()
+    private var currentTrackId: String? = null
+    private var favorites: Set<String> = emptySet()
+
+    fun submit(newItems: List<Track>, activeId: String?, favIds: Set<String>) {
+        items = newItems
+        currentTrackId = activeId
+        favorites = favIds
+        notifyDataSetChanged()
+    }
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
+        val binding = ItemTrackBinding.inflate(LayoutInflater.from(parent.context), parent, false)
+        return VH(binding)
+    }
+
+    override fun getItemCount(): Int = items.size
+
+    override fun onBindViewHolder(holder: VH, position: Int) {
+        val track = items[position]
+        val isActive = track.id == currentTrackId
+        val isFav = favorites.contains(track.id)
+
+        with(holder.binding) {
+            tvTitle.text = track.title
+            tvArtist.text = "${track.format} · ${track.artist}"
+            tvDuration.text = formatDuration(track.durationMs)
+
+            ivLeading.setImageResource(if (isActive) R.drawable.ic_equalizer else R.drawable.ic_music)
+            btnRowFav.setImageResource(if (isFav) R.drawable.ic_heart_filled else R.drawable.ic_heart)
+
+            root.isSelected = isActive
+            root.setOnClickListener { onTrackClick(track) }
+            btnRowFav.setOnClickListener { onFavoriteClick(track) }
+        }
+    }
+
+    private fun formatDuration(ms: Long): String {
+        if (ms <= 0L) return "--:--"
+        val totalSec = ms / 1000
+        val m = totalSec / 60
+        val s = totalSec % 60
+        return String.format("%d:%02d", m, s)
+    }
+
+    class VH(val binding: ItemTrackBinding) : RecyclerView.ViewHolder(binding.root)
+}
