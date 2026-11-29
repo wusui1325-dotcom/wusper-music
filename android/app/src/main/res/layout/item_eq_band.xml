@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingVertical="6dp">
+
+    <TextView
+        android:id="@+id/tvBandFreq"
+        android:layout_width="54dp"
+        android:layout_height="wrap_content"
+        android:textColor="@color/fg"
+        android:textSize="12sp"
+        android:textStyle="bold" />
+
+    <SeekBar
+        android:id="@+id/sbBandGain"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:max="48"
+        android:progress="24"
+        android:progressDrawable="@drawable/seekbar_track"
+        android:splitTrack="false"
+        android:thumb="@drawable/seekbar_thumb" />
+
+    <TextView
+        android:id="@+id/tvBandVal"
+        android:layout_width="52dp"
+        android:layout_height="wrap_content"
+        android:gravity="end"
+        android:text="+0.0 dB"
+        android:textColor="@color/fg_muted"
+        android:textSize="11.5sp" />
+</LinearLayout>

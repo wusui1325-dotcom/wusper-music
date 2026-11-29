@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  // --- IndexedDB Persistence (Zero Bloat, Offline Ready) ---
+  // --- IndexedDB Persistence ---
   const DB_NAME = 'wusper_music_db';
   const DB_VER = 1;
   const STORE_TRACKS = 'tracks';
@@ -60,33 +60,192 @@
     });
   }
 
-  // --- State ---
-  const PREFS_KEY = 'wusper_music_prefs_v1';
-  const loadPrefs = () => {
+  // --- Pure JS Binary Audio Header Inspector (FLAC / WAV / MP3 / M4A / ALAC / Dolby AC3/EC3 / OGG) ---
+  async function inspectAudioHeader(blob, filename = '') {
+    const ext = (filename.split('.').pop() || '').toLowerCase();
+    const info = {
+      format: ext ? ext.toUpperCase().slice(0, 5) : 'AUDIO',
+      sampleRate: 0,
+      bitDepth: 0,
+      bitrateKbps: 0,
+      channels: 0,
+      isLossless: false,
+      isDolby: false,
+      qualityTier: ''
+    };
+
     try {
-      return JSON.parse(localStorage.getItem(PREFS_KEY) || '{}');
-    } catch {
-      return {};
+      const slice = blob.slice(0, Math.min(blob.size, 262144));
+      const buf = await slice.arrayBuffer();
+      const bytes = new Uint8Array(buf);
+      const dv = new DataView(buf);
+
+      const ascii = (off, len) => {
+        if (off + len > bytes.length) return '';
+        let s = '';
+        for (let i = 0; i < len; i++) s += String.fromCharCode(bytes[off + i]);
+        return s;
+      };
+
+      // 1. FLAC: "fLaC"
+      if (bytes.length >= 42 && ascii(0, 4) === 'fLaC') {
+        info.format = 'FLAC';
+        info.isLossless = true;
+        // STREAMINFO block starts at byte 8 (4 bytes header + 4 bytes block header)
+        const b18 = bytes[18], b19 = bytes[19], b20 = bytes[20], b21 = bytes[21];
+        info.sampleRate = (b18 << 12) | (b19 << 4) | (b20 >> 4);
+        info.channels = ((b20 >> 1) & 0x07) + 1;
+        info.bitDepth = (((b20 & 0x01) << 4) | (b21 >> 4)) + 1;
+      }
+      // 2. WAV: "RIFF....WAVE"
+      else if (bytes.length >= 44 && ascii(0, 4) === 'RIFF' && ascii(8, 4) === 'WAVE') {
+        info.format = 'WAV';
+        info.isLossless = true;
+        let off = 12;
+        while (off + 8 <= bytes.length) {
+          const chunkId = ascii(off, 4);
+          const chunkSize = dv.getUint32(off + 4, true);
+          if (chunkId === 'fmt ' && off + 24 <= bytes.length) {
+            info.channels = dv.getUint16(off + 10, true);
+            info.sampleRate = dv.getUint32(off + 12, true);
+            info.bitDepth = dv.getUint16(off + 22, true);
+            break;
+          }
+          off += 8 + chunkSize + (chunkSize % 2);
+        }
+      }
+      // 3. OGG / Opus / Vorbis
+      else if (bytes.length >= 40 && ascii(0, 4) === 'OggS') {
+        const textHead = ascii(0, Math.min(bytes.length, 256));
+        if (textHead.includes('OpusHead')) {
+          info.format = 'OPUS';
+          info.sampleRate = 48000;
+        } else if (textHead.includes('vorbis')) {
+          info.format = 'OGG';
+          const idx = textHead.indexOf('vorbis');
+          if (idx > 0 && idx + 15 < bytes.length) {
+            info.channels = bytes[idx + 10];
+            info.sampleRate = dv.getUint32(idx + 11, true);
+          }
+        }
+      }
+      // 4. MP4 / M4A (ALAC / Dolby ec-3 / ac-3 / AAC)
+      else if (bytes.length >= 16 && ascii(4, 4) === 'ftyp') {
+        const scanStr = ascii(0, Math.min(bytes.length, 65536));
+        if (scanStr.includes('ec-3') || scanStr.includes('ac-3') || scanStr.includes('ac-4')) {
+          info.format = scanStr.includes('ec-3') ? 'EAC3' : 'AC3';
+          info.isDolby = true;
+          info.sampleRate = 48000;
+        } else if (scanStr.includes('alac')) {
+          info.format = 'ALAC';
+          info.isLossless = true;
+          const pos = scanStr.indexOf('alac');
+          if (pos > 0 && pos + 36 < bytes.length) {
+            // Try reading sample rate from stsd box
+            const sr = dv.getUint32(pos + 24, false) >>> 16;
+            if (sr >= 8000 && sr <= 192000) info.sampleRate = sr;
+          }
+        } else {
+          info.format = 'M4A';
+        }
+      }
+      // 5. Raw Dolby AC-3 / E-AC-3 syncword 0x0B77
+      else if (bytes.length >= 8 && bytes[0] === 0x0B && bytes[1] === 0x77) {
+        info.format = ext === 'ec3' || ext === 'eac3' ? 'EAC3' : 'AC3';
+        info.isDolby = true;
+        const fscod = (bytes[4] >> 6) & 0x03;
+        info.sampleRate = [48000, 44100, 32000, 48000][fscod] || 48000;
+      }
+      // 6. MP3 (skip ID3v2 if present)
+      else {
+        let off = 0;
+        if (bytes.length >= 10 && ascii(0, 3) === 'ID3') {
+          const sz = ((bytes[6] & 0x7f) << 21) | ((bytes[7] & 0x7f) << 14) | ((bytes[8] & 0x7f) << 7) | (bytes[9] & 0x7f);
+          off = 10 + sz;
+        }
+        const limit = Math.min(bytes.length - 4, off + 4096);
+        for (let i = off; i < limit; i++) {
+          if (bytes[i] === 0xff && (bytes[i + 1] & 0xe0) === 0xe0) {
+            const verBits = (bytes[i + 1] >> 3) & 0x03;
+            const layerBits = (bytes[i + 1] >> 1) & 0x03;
+            const brIdx = (bytes[i + 2] >> 4) & 0x0f;
+            const srIdx = (bytes[i + 2] >> 2) & 0x03;
+            if (verBits === 3 && layerBits === 1 && srIdx < 3 && brIdx > 0 && brIdx < 15) {
+              const mp3Rates = [44100, 48000, 32000];
+              const mp3Brs = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320];
+              info.format = 'MP3';
+              info.sampleRate = mp3Rates[srIdx];
+              info.bitrateKbps = mp3Brs[brIdx];
+              break;
+            }
+          }
+        }
+      }
+    } catch {}
+
+    // Extension fallbacks
+    if (['flac', 'wav', 'alac', 'aiff', 'aif', 'wv', 'ape'].includes(ext)) info.isLossless = true;
+    if (['ac3', 'ec3', 'eac3'].includes(ext)) info.isDolby = true;
+
+    info.qualityTier = computeQualityTier(info);
+    return info;
+  }
+
+  function computeQualityTier(info) {
+    if (info.isDolby) return 'DOLBY';
+    if (info.isLossless) {
+      if ((info.sampleRate && info.sampleRate > 48000) || (info.bitDepth && info.bitDepth >= 24)) {
+        return 'HI-RES';
+      }
+      return '無損';
     }
+    if (info.bitrateKbps >= 256) return 'HQ';
+    return info.format || 'AUDIO';
+  }
+
+  function formatSampleRate(sr, bitDepth, bitrateKbps) {
+    const parts = [];
+    if (bitDepth > 0) parts.push(`${bitDepth}-bit`);
+    if (sr > 0) parts.push(`${(sr / 1000).toFixed(sr % 1000 === 0 ? 0 : 1)} kHz`);
+    if (!bitDepth && bitrateKbps > 0) parts.push(`${bitrateKbps} kbps`);
+    return parts.join(' · ');
+  }
+
+  // --- Preferences & State ---
+  const PREFS_KEY = 'wusper_music_prefs_v2';
+  const loadPrefs = () => {
+    try { return JSON.parse(localStorage.getItem(PREFS_KEY) || '{}'); }
+    catch { return {}; }
   };
   const savePrefs = () => {
     localStorage.setItem(PREFS_KEY, JSON.stringify({
-      theme: state.theme,
+      themeMode: state.themeMode,
       volume: state.volume,
       shuffle: state.shuffle,
       repeat: state.repeat,
       speedIdx: state.speedIdx,
-      eqIdx: state.eqIdx,
+      eqEnabled: state.eqEnabled,
+      eqPreset: state.eqPreset,
+      eqGains: state.eqGains,
       sortMode: state.sortMode
     }));
   };
 
   const SPEEDS = [1.0, 1.25, 1.5, 2.0, 0.75];
+  const EQ_BANDS = [
+    { freq: 60, label: '60 Hz', type: 'lowshelf' },
+    { freq: 230, label: '230 Hz', type: 'peaking' },
+    { freq: 910, label: '910 Hz', type: 'peaking' },
+    { freq: 3600, label: '3.6 kHz', type: 'peaking' },
+    { freq: 14000, label: '14 kHz', type: 'highshelf' }
+  ];
   const EQ_PRESETS = [
-    { name: '原音', low: 0, mid: 0, high: 0 },
-    { name: '重低音', low: 6, mid: -1, high: 1 },
-    { name: '人聲', low: -2, mid: 5, high: 2 },
-    { name: '清澈', low: 1, mid: 1, high: 6 }
+    { id: 'flat', name: '原音', gains: [0, 0, 0, 0, 0] },
+    { id: 'bass', name: '重低音', gains: [6, 4, 0, 1, 2] },
+    { id: 'vocal', name: '人聲', gains: [-2, 1, 5, 3, 1] },
+    { id: 'crisp', name: '清澈', gains: [1, 0, 2, 4, 6] },
+    { id: 'spatial', name: '劇院', gains: [4, 2, -1, 3, 5] },
+    { id: 'night', name: '夜間', gains: [-3, 2, 3, 1, -2] }
   ];
   const TIMERS = [0, 15, 30, 60];
   const SORT_MODES = [
@@ -102,13 +261,15 @@
     currentId: null,
     tab: 'all',
     search: '',
-    theme: prefs.theme || 'dark',
+    themeMode: prefs.themeMode || 'auto', // 'auto' | 'dark' | 'light'
     volume: typeof prefs.volume === 'number' ? prefs.volume : 0.85,
     muted: false,
     shuffle: !!prefs.shuffle,
-    repeat: prefs.repeat || 'all', // 'off' | 'all' | 'one'
+    repeat: prefs.repeat || 'all',
     speedIdx: prefs.speedIdx || 0,
-    eqIdx: prefs.eqIdx || 0,
+    eqEnabled: prefs.eqEnabled !== undefined ? !!prefs.eqEnabled : true,
+    eqPreset: prefs.eqPreset || 'flat',
+    eqGains: Array.isArray(prefs.eqGains) && prefs.eqGains.length === 5 ? [...prefs.eqGains] : [0, 0, 0, 0, 0],
     timerIdx: 0,
     timerEndAt: 0,
     sortMode: prefs.sortMode || 'newest',
@@ -116,8 +277,9 @@
   };
 
   const objectUrls = new Map();
+  const systemDarkMQ = window.matchMedia('(prefers-color-scheme: dark)');
 
-  // --- DOM Elements ---
+  // --- DOM ---
   const $ = (id) => document.getElementById(id);
   const audio = $('audioEl');
   const trackListEl = $('trackList');
@@ -128,12 +290,10 @@
   const canvas = $('visualizer');
   const ctx2d = canvas.getContext('2d');
 
-  // --- Web Audio API (Visualizer + 3-Band EQ) ---
+  // --- Web Audio API (5-Band EQ + Visualizer) ---
   let audioCtx = null;
   let analyser = null;
-  let lowFilter = null;
-  let midFilter = null;
-  let highFilter = null;
+  let eqFilters = [];
   let freqData = null;
 
   function ensureAudioGraph() {
@@ -146,47 +306,47 @@
     try {
       audioCtx = new AC();
       const src = audioCtx.createMediaElementSource(audio);
-      lowFilter = audioCtx.createBiquadFilter();
-      lowFilter.type = 'lowshelf';
-      lowFilter.frequency.value = 180;
-
-      midFilter = audioCtx.createBiquadFilter();
-      midFilter.type = 'peaking';
-      midFilter.frequency.value = 1200;
-      midFilter.Q.value = 1.0;
-
-      highFilter = audioCtx.createBiquadFilter();
-      highFilter.type = 'highshelf';
-      highFilter.frequency.value = 4200;
+      eqFilters = EQ_BANDS.map((b) => {
+        const f = audioCtx.createBiquadFilter();
+        f.type = b.type;
+        f.frequency.value = b.freq;
+        f.Q.value = 1.0;
+        f.gain.value = 0;
+        return f;
+      });
 
       analyser = audioCtx.createAnalyser();
       analyser.fftSize = 128;
       analyser.smoothingTimeConstant = 0.82;
       freqData = new Uint8Array(analyser.frequencyBinCount);
 
-      src.connect(lowFilter);
-      lowFilter.connect(midFilter);
-      midFilter.connect(highFilter);
-      highFilter.connect(analyser);
+      let node = src;
+      for (const f of eqFilters) {
+        node.connect(f);
+        node = f;
+      }
+      node.connect(analyser);
       analyser.connect(audioCtx.destination);
-      applyEq();
-    } catch {
-      // Fallback gracefully if CORS stream blocks WebAudio graph
-    }
+      applyEqGains();
+    } catch {}
   }
 
-  function applyEq() {
-    const preset = EQ_PRESETS[state.eqIdx];
-    $('eqLabel').textContent = preset.name;
-    $('btnEq').classList.toggle('active', state.eqIdx !== 0);
-    if (lowFilter && midFilter && highFilter) {
-      lowFilter.gain.value = preset.low;
-      midFilter.gain.value = preset.mid;
-      highFilter.gain.value = preset.high;
+  function applyEqGains() {
+    if (eqFilters.length === 5) {
+      eqFilters.forEach((f, i) => {
+        f.gain.value = state.eqEnabled ? (state.eqGains[i] || 0) : 0;
+      });
     }
+    const isActive = state.eqEnabled && state.eqGains.some((g) => Math.abs(g) > 0.05);
+    const presetObj = EQ_PRESETS.find((p) => p.id === state.eqPreset);
+    const label = !state.eqEnabled ? 'EQ 關閉' : (presetObj ? `EQ ${presetObj.name}` : 'EQ 自訂');
+    $('eqLabel').textContent = label;
+    $('btnEq').classList.toggle('active', isActive);
+    $('eqToggleLabel').textContent = state.eqEnabled ? '開啟' : '關閉';
+    $('btnEqToggle').classList.toggle('primary', state.eqEnabled);
   }
 
-  // --- Minimalist Monochrome Streamlined Visualizer ---
+  // --- Visualizer ---
   function drawVisualizer() {
     requestAnimationFrame(drawVisualizer);
     const w = canvas.width;
@@ -223,16 +383,15 @@
       const barH = Math.max(6, amp * (h * 0.68));
       const x = startX + i * (barW + gap);
       const y = centerY - barH / 2;
-      const r = barW / 2;
 
       ctx2d.fillStyle = audio.paused ? mutedColor : barColor;
       ctx2d.beginPath();
-      ctx2d.roundRect(x, y, barW, barH, r);
+      ctx2d.roundRect(x, y, barW, barH, barW / 2);
       ctx2d.fill();
     }
   }
 
-  // --- Utilities ---
+  // --- Helpers ---
   function fmtTime(sec) {
     if (!Number.isFinite(sec) || sec < 0) return '0:00';
     const m = Math.floor(sec / 60);
@@ -273,19 +432,15 @@
     return new Promise((resolve) => {
       const a = new Audio();
       a.preload = 'metadata';
-      const done = (d) => {
-        a.src = '';
-        resolve(Number.isFinite(d) ? d : 0);
-      };
+      const done = (d) => { a.src = ''; resolve(Number.isFinite(d) ? d : 0); };
       a.onloadedmetadata = () => done(a.duration);
       a.onerror = () => done(0);
       a.src = src;
     });
   }
 
-  // --- Offline Demo Synth WAV Generator (Zero Network Needed) ---
-  function createSynthWavBlob(freqSeq, durationSec) {
-    const sampleRate = 22050;
+  // --- Offline 48kHz 16-bit Lossless WAV Demo Generator ---
+  function createSynthWavBlob(freqSeq, durationSec, sampleRate = 48000) {
     const totalSamples = Math.floor(sampleRate * durationSec);
     const buffer = new ArrayBuffer(44 + totalSamples * 2);
     const view = new DataView(buffer);
@@ -324,26 +479,32 @@
   async function addDemoTracks() {
     const demos = [
       {
-        id: 'demo-nocturne-pulse',
+        id: 'demo-nocturne-48k',
         title: 'Nocturne Pulse (Demo)',
         artist: 'Wusper Synth',
-        format: 'WAV',
-        blob: createSynthWavBlob([220, 261.63, 329.63, 293.66, 220, 261.63, 392.0, 329.63], 18)
+        blob: createSynthWavBlob([220, 261.63, 329.63, 293.66, 220, 261.63, 392.0, 329.63], 18, 48000)
       },
       {
-        id: 'demo-monochrome-drift',
+        id: 'demo-monochrome-48k',
         title: 'Monochrome Drift (Demo)',
         artist: 'Wusper Synth',
-        format: 'WAV',
-        blob: createSynthWavBlob([196, 246.94, 293.66, 392, 329.63, 293.66, 246.94, 196], 18)
+        blob: createSynthWavBlob([196, 246.94, 293.66, 392, 329.63, 293.66, 246.94, 196], 18, 48000)
       }
     ];
 
     let added = 0;
     for (const d of demos) {
       if (state.tracks.some((t) => t.id === d.id)) continue;
+      const q = await inspectAudioHeader(d.blob, 'demo.wav');
       const record = {
         ...d,
+        format: q.format,
+        sampleRate: q.sampleRate,
+        bitDepth: q.bitDepth,
+        bitrateKbps: 768,
+        isLossless: q.isLossless,
+        isDolby: false,
+        qualityTier: q.qualityTier,
         duration: 18,
         favorite: false,
         addedAt: Date.now() + added
@@ -354,80 +515,63 @@
     }
     render();
     if (added > 0) {
-      toast(`已加入 ${added} 首離線示範音軌`);
+      toast(`已加入 ${added} 首 48 kHz 無損示範音軌`);
       if (!state.currentId) playTrackById(demos[0].id);
     } else {
-      toast('示範音軌已在播放庫中');
       playTrackById(demos[0].id);
     }
   }
 
-  // --- Media Session API (Background & Lock Screen Controls) ---
+  // --- Media Session API ---
   function updateMediaSession(track) {
     if (!('mediaSession' in navigator) || !track) return;
     navigator.mediaSession.metadata = new MediaMetadata({
       title: track.title,
       artist: track.artist || 'Wusper Music',
-      album: 'Wusper Music · Mono',
-      artwork: [
-        { src: '/icon.svg', sizes: '512x512', type: 'image/svg+xml' }
-      ]
+      album: `${track.qualityTier || track.format || 'MONO'} · Wusper Music`,
+      artwork: [{ src: '/icon.svg', sizes: '512x512', type: 'image/svg+xml' }]
     });
     navigator.mediaSession.playbackState = audio.paused ? 'paused' : 'playing';
   }
 
   function setupMediaSessionHandlers() {
     if (!('mediaSession' in navigator)) return;
-    const bind = (action, fn) => {
-      try { navigator.mediaSession.setActionHandler(action, fn); } catch {}
-    };
+    const bind = (action, fn) => { try { navigator.mediaSession.setActionHandler(action, fn); } catch {} };
     bind('play', () => togglePlay(true));
     bind('pause', () => togglePlay(false));
     bind('previoustrack', () => playAdjacent(-1));
     bind('nexttrack', () => playAdjacent(1));
-    bind('seekto', (details) => {
-      if (typeof details.seekTime === 'number' && Number.isFinite(audio.duration)) {
-        audio.currentTime = Math.max(0, Math.min(audio.duration, details.seekTime));
+    bind('seekto', (d) => {
+      if (typeof d.seekTime === 'number' && Number.isFinite(audio.duration)) {
+        audio.currentTime = Math.max(0, Math.min(audio.duration, d.seekTime));
       }
     });
-    bind('seekbackward', (d) => {
-      audio.currentTime = Math.max(0, audio.currentTime - (d.seekOffset || 10));
-    });
-    bind('seekforward', (d) => {
-      audio.currentTime = Math.min(audio.duration || 0, audio.currentTime + (d.seekOffset || 10));
-    });
+    bind('seekbackward', (d) => { audio.currentTime = Math.max(0, audio.currentTime - (d.seekOffset || 10)); });
+    bind('seekforward', (d) => { audio.currentTime = Math.min(audio.duration || 0, audio.currentTime + (d.seekOffset || 10)); });
   }
 
-  // --- Playback Engine ---
+  // --- Playback ---
   function getVisibleTracks() {
     let list;
-    if (state.tab === 'favorites') {
-      list = state.tracks.filter((t) => t.favorite);
-    } else if (state.tab === 'queue') {
-      list = state.queue
-        .map((id) => state.tracks.find((t) => t.id === id))
-        .filter(Boolean);
-    } else {
-      list = [...state.tracks];
-    }
+    if (state.tab === 'favorites') list = state.tracks.filter((t) => t.favorite);
+    else if (state.tab === 'queue') list = state.queue.map((id) => state.tracks.find((t) => t.id === id)).filter(Boolean);
+    else list = [...state.tracks];
 
     const q = state.search.trim().toLowerCase();
     if (q) {
       list = list.filter((t) =>
         t.title.toLowerCase().includes(q) ||
         (t.artist || '').toLowerCase().includes(q) ||
-        (t.format || '').toLowerCase().includes(q)
+        (t.format || '').toLowerCase().includes(q) ||
+        (t.qualityTier || '').toLowerCase().includes(q) ||
+        formatSampleRate(t.sampleRate, t.bitDepth, t.bitrateKbps).toLowerCase().includes(q)
       );
     }
 
     if (state.tab !== 'queue') {
-      if (state.sortMode === 'title') {
-        list.sort((a, b) => a.title.localeCompare(b.title, 'zh-Hant'));
-      } else if (state.sortMode === 'duration') {
-        list.sort((a, b) => (b.duration || 0) - (a.duration || 0));
-      } else {
-        list.sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0));
-      }
+      if (state.sortMode === 'title') list.sort((a, b) => a.title.localeCompare(b.title, 'zh-Hant'));
+      else if (state.sortMode === 'duration') list.sort((a, b) => (b.duration || 0) - (a.duration || 0));
+      else list.sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0));
     }
     return list;
   }
@@ -439,17 +583,12 @@
     ensureAudioGraph();
     state.currentId = id;
     const src = getTrackSrc(track);
-    if (audio.src !== src) {
-      audio.src = src;
-    }
+    if (audio.src !== src) audio.src = src;
     audio.playbackRate = SPEEDS[state.speedIdx];
     audio.volume = state.muted ? 0 : state.volume;
 
-    try {
-      await audio.play();
-    } catch {
-      toast('請點擊播放按鈕以啟動音訊');
-    }
+    try { await audio.play(); }
+    catch { toast('此瀏覽器不支援該編碼或需點擊播放啟動'); }
 
     updateNowPlayingUI(track);
     updateMediaSession(track);
@@ -459,52 +598,35 @@
   function togglePlay(forceState) {
     if (!state.currentId) {
       const list = getVisibleTracks();
-      if (list.length > 0) {
-        playTrackById(list[0].id);
-      } else {
-        toast('請先匯入音訊或試聽示範音軌');
-      }
+      if (list.length > 0) playTrackById(list[0].id);
+      else toast('請先匯入音訊或試聽示範音軌');
       return;
     }
     ensureAudioGraph();
     const shouldPlay = typeof forceState === 'boolean' ? forceState : audio.paused;
-    if (shouldPlay) {
-      audio.play().catch(() => {});
-    } else {
-      audio.pause();
-    }
+    if (shouldPlay) audio.play().catch(() => {});
+    else audio.pause();
   }
 
   function playAdjacent(delta) {
-    // Consume explicit queue first when moving forward
     if (delta > 0 && state.queue.length > 0) {
       const nextId = state.queue.shift();
       renderCounts();
-      if (state.tracks.some((t) => t.id === nextId)) {
-        playTrackById(nextId);
-        return;
-      }
+      if (state.tracks.some((t) => t.id === nextId)) { playTrackById(nextId); return; }
     }
-
-    const pool = state.tab === 'favorites'
-      ? state.tracks.filter((t) => t.favorite)
-      : state.tracks;
+    const pool = state.tab === 'favorites' ? state.tracks.filter((t) => t.favorite) : state.tracks;
     if (pool.length === 0) return;
 
     if (state.shuffle && pool.length > 1) {
       const candidates = pool.filter((t) => t.id !== state.currentId);
-      const pick = candidates[Math.floor(Math.random() * candidates.length)];
-      playTrackById(pick.id);
+      playTrackById(candidates[Math.floor(Math.random() * candidates.length)].id);
       return;
     }
 
     const idx = pool.findIndex((t) => t.id === state.currentId);
     let nextIdx = idx + delta;
     if (nextIdx >= pool.length) {
-      if (state.repeat === 'off') {
-        audio.pause();
-        return;
-      }
+      if (state.repeat === 'off') { audio.pause(); return; }
       nextIdx = 0;
     } else if (nextIdx < 0) {
       nextIdx = pool.length - 1;
@@ -512,29 +634,38 @@
     playTrackById(pool[nextIdx].id);
   }
 
-  // --- Import Handlers ---
+  // --- Import ---
   async function importFiles(fileList) {
     const files = Array.from(fileList || []).filter((f) =>
-      f.type.startsWith('audio/') || /\.(mp3|flac|wav|m4a|ogg|aac|opus|webm)$/i.test(f.name)
+      f.type.startsWith('audio/') || /\.(mp3|flac|wav|alac|aiff|aif|m4a|ogg|aac|opus|webm|ac3|ec3|eac3)$/i.test(f.name)
     );
-    if (files.length === 0) {
-      toast('未偵測到支援的音訊檔案');
-      return;
-    }
+    if (files.length === 0) { toast('未偵測到支援的音訊檔案'); return; }
 
     let firstAddedId = null;
     for (const file of files) {
       const meta = parseFileMeta(file);
+      const q = await inspectAudioHeader(file, file.name);
       const id = `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       const tempUrl = URL.createObjectURL(file);
       objectUrls.set(id, tempUrl);
       const duration = await probeDuration(tempUrl);
 
+      if (!q.bitrateKbps && duration > 0) {
+        q.bitrateKbps = Math.round((file.size * 8) / duration / 1000);
+        q.qualityTier = computeQualityTier(q);
+      }
+
       const record = {
         id,
         title: meta.title,
         artist: meta.artist,
-        format: meta.format,
+        format: q.format || meta.format,
+        sampleRate: q.sampleRate,
+        bitDepth: q.bitDepth,
+        bitrateKbps: q.bitrateKbps,
+        isLossless: q.isLossless,
+        isDolby: q.isDolby,
+        qualityTier: q.qualityTier,
         duration,
         favorite: false,
         addedAt: Date.now(),
@@ -547,27 +678,39 @@
 
     render();
     toast(`已匯入 ${files.length} 首音樂`);
-    if (!state.currentId && firstAddedId) {
-      playTrackById(firstAddedId);
-    }
+    if (!state.currentId && firstAddedId) playTrackById(firstAddedId);
   }
 
   async function addStreamUrl(url, customTitle) {
     const cleanUrl = url.trim();
     if (!cleanUrl) return;
     let fallbackTitle = '網路音訊串流';
+    let ext = 'STREAM';
     try {
       const u = new URL(cleanUrl);
       const seg = decodeURIComponent(u.pathname.split('/').pop() || '');
-      if (seg) fallbackTitle = seg.replace(/\.[^/.]+$/, '');
+      if (seg) {
+        fallbackTitle = seg.replace(/\.[^/.]+$/, '');
+        const e = seg.split('.').pop();
+        if (e && e.length <= 5) ext = e.toUpperCase();
+      }
     } catch {}
+
+    const isLossless = ['FLAC', 'WAV', 'ALAC'].includes(ext);
+    const isDolby = ['AC3', 'EC3', 'EAC3'].includes(ext);
 
     const id = `url-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const record = {
       id,
       title: (customTitle || '').trim() || fallbackTitle,
       artist: '串流來源',
-      format: 'STREAM',
+      format: ext,
+      sampleRate: 0,
+      bitDepth: 0,
+      bitrateKbps: 0,
+      isLossless,
+      isDolby,
+      qualityTier: isDolby ? 'DOLBY' : isLossless ? '無損' : 'STREAM',
       duration: 0,
       favorite: false,
       addedAt: Date.now(),
@@ -580,7 +723,7 @@
     playTrackById(id);
   }
 
-  // --- UI Rendering ---
+  // --- UI ---
   function renderCounts() {
     $('countAll').textContent = state.tracks.length;
     $('countFav').textContent = state.tracks.filter((t) => t.favorite).length;
@@ -588,16 +731,33 @@
   }
 
   function updateNowPlayingUI(track) {
+    const qBadge = $('qualityBadge');
+    const srBadge = $('sampleRateBadge');
     if (!track) {
       $('nowTitle').textContent = '尚未播放曲目';
       $('nowArtist').textContent = '匯入音訊或點選列表開始播放';
-      $('formatBadge').querySelector('span').textContent = 'READY';
+      qBadge.querySelector('span').textContent = 'READY';
+      qBadge.classList.remove('hi');
+      srBadge.classList.add('hidden');
       $('btnNowFav').classList.remove('fav-on');
       return;
     }
+
     $('nowTitle').textContent = track.title;
     $('nowArtist').textContent = track.artist || '未知演出者';
-    $('formatBadge').querySelector('span').textContent = track.format || 'AUDIO';
+    const tier = track.qualityTier || track.format || 'AUDIO';
+    const fmt = track.format && track.format !== tier ? `${tier} · ${track.format}` : tier;
+    qBadge.querySelector('span').textContent = fmt;
+    qBadge.classList.toggle('hi', !!(track.isLossless || track.isDolby));
+
+    const srText = formatSampleRate(track.sampleRate || (audioCtx ? audioCtx.sampleRate : 0), track.bitDepth, track.bitrateKbps);
+    if (srText) {
+      srBadge.querySelector('span').textContent = srText;
+      srBadge.classList.remove('hidden');
+    } else {
+      srBadge.classList.add('hidden');
+    }
+
     $('btnNowFav').classList.toggle('fav-on', !!track.favorite);
   }
 
@@ -621,6 +781,9 @@
     for (const track of list) {
       const isCurrent = track.id === state.currentId;
       const isPlaying = isCurrent && !audio.paused;
+      const isHi = !!(track.isLossless || track.isDolby);
+      const tier = track.qualityTier || track.format || 'AUDIO';
+      const srText = formatSampleRate(track.sampleRate, track.bitDepth, track.bitrateKbps);
 
       const li = document.createElement('li');
       li.className = `track-item${isCurrent ? ' active' : ''}`;
@@ -635,7 +798,8 @@
         <div class="track-info">
           <div class="track-title"></div>
           <div class="track-sub">
-            <span class="fmt-tag"></span>
+            <span class="fmt-tag${isHi ? ' hi' : ''}"></span>
+            ${srText ? '<span class="sr-tag"></span>' : ''}
             <span class="artist-text"></span>
           </div>
         </div>
@@ -654,7 +818,8 @@
       `;
 
       li.querySelector('.track-title').textContent = track.title;
-      li.querySelector('.fmt-tag').textContent = track.format || 'AUDIO';
+      li.querySelector('.fmt-tag').textContent = tier;
+      if (srText) li.querySelector('.sr-tag').textContent = srText;
       li.querySelector('.artist-text').textContent = track.artist || '本機音樂';
 
       li.addEventListener('click', (e) => {
@@ -704,12 +869,77 @@
     }
   }
 
+  // --- Auto / Dark / Light Theme ---
   function applyTheme() {
-    document.documentElement.setAttribute('data-theme', state.theme);
-    $('metaThemeColor').setAttribute('content', state.theme === 'dark' ? '#080808' : '#F5F5F5');
-    $('icoTheme').innerHTML = state.theme === 'dark'
-      ? '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>'
-      : '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>';
+    const resolved = state.themeMode === 'auto'
+      ? (systemDarkMQ.matches ? 'dark' : 'light')
+      : state.themeMode;
+    document.documentElement.setAttribute('data-theme', resolved);
+    $('metaThemeColor').setAttribute('content', resolved === 'dark' ? '#080808' : '#F5F5F5');
+
+    const labels = { auto: '自動', dark: '深色', light: '淺色' };
+    $('themeLabel').textContent = labels[state.themeMode] || '自動';
+
+    if (state.themeMode === 'auto') {
+      $('icoTheme').innerHTML = '<circle cx="12" cy="12" r="9"/><path d="M12 3v18a9 9 0 0 0 0-18z" fill="currentColor" stroke="none"/>';
+    } else if (state.themeMode === 'dark') {
+      $('icoTheme').innerHTML = '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>';
+    } else {
+      $('icoTheme').innerHTML = '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>';
+    }
+  }
+
+  systemDarkMQ.addEventListener('change', () => {
+    if (state.themeMode === 'auto') applyTheme();
+  });
+
+  // --- 5-Band EQ Modal UI ---
+  function renderEqModal() {
+    const presetsEl = $('eqPresets');
+    presetsEl.innerHTML = '';
+    for (const p of EQ_PRESETS) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = `eq-preset-pill${state.eqPreset === p.id ? ' active' : ''}`;
+      b.textContent = p.name;
+      b.onclick = () => {
+        state.eqPreset = p.id;
+        state.eqGains = [...p.gains];
+        state.eqEnabled = true;
+        ensureAudioGraph();
+        applyEqGains();
+        savePrefs();
+        renderEqModal();
+      };
+      presetsEl.appendChild(b);
+    }
+
+    const bandsEl = $('eqBands');
+    bandsEl.innerHTML = '';
+    EQ_BANDS.forEach((band, idx) => {
+      const val = state.eqGains[idx] || 0;
+      const row = document.createElement('div');
+      row.className = 'eq-band-row';
+      row.innerHTML = `
+        <span class="eq-band-freq">${band.label}</span>
+        <input type="range" class="capsule-slider eq-slider" min="-12" max="12" step="0.5" value="${val}" />
+        <span class="eq-band-val">${val > 0 ? '+' : ''}${val.toFixed(1)} dB</span>
+      `;
+      const slider = row.querySelector('.eq-slider');
+      const valEl = row.querySelector('.eq-band-val');
+      slider.oninput = () => {
+        const g = parseFloat(slider.value);
+        state.eqGains[idx] = g;
+        state.eqPreset = 'custom';
+        state.eqEnabled = true;
+        valEl.textContent = `${g > 0 ? '+' : ''}${g.toFixed(1)} dB`;
+        ensureAudioGraph();
+        applyEqGains();
+        savePrefs();
+        presetsEl.querySelectorAll('.eq-preset-pill').forEach((el) => el.classList.remove('active'));
+      };
+      bandsEl.appendChild(row);
+    });
   }
 
   function applyModeButtons() {
@@ -738,9 +968,10 @@
     renderCounts();
     renderTrackList();
     applyModeButtons();
+    applyEqGains();
   }
 
-  // --- Sleep Timer Loop ---
+  // --- Sleep Timer ---
   setInterval(() => {
     if (!state.timerEndAt) return;
     const rem = state.timerEndAt - Date.now();
@@ -752,8 +983,7 @@
       audio.pause();
       toast('睡眠定時結束，已自動暫停');
     } else {
-      const m = Math.ceil(rem / 60000);
-      $('timerLabel').textContent = `${m}m`;
+      $('timerLabel').textContent = `${Math.ceil(rem / 60000)}m`;
     }
   }, 5000);
 
@@ -768,15 +998,39 @@
   $('btnEmptyDemo').onclick = addDemoTracks;
 
   $('btnTheme').onclick = () => {
-    state.theme = state.theme === 'dark' ? 'light' : 'dark';
+    const order = ['auto', 'dark', 'light'];
+    state.themeMode = order[(order.indexOf(state.themeMode) + 1) % order.length];
     applyTheme();
     savePrefs();
+    const names = { auto: '主題：自動跟隨系統', dark: '主題：純黑模式', light: '主題：純白模式' };
+    toast(names[state.themeMode]);
   };
 
-  $('btnAddUrl').onclick = () => {
-    $('urlModal').classList.remove('hidden');
-    $('streamUrlInput').focus();
+  // EQ Modal events
+  const closeEq = () => $('eqModal').classList.add('hidden');
+  $('btnEq').onclick = () => { renderEqModal(); $('eqModal').classList.remove('hidden'); };
+  $('btnCloseEq').onclick = closeEq;
+  $('btnEqDone').onclick = closeEq;
+  $('eqModal').onclick = (e) => { if (e.target === $('eqModal')) closeEq(); };
+  $('btnEqToggle').onclick = () => {
+    state.eqEnabled = !state.eqEnabled;
+    ensureAudioGraph();
+    applyEqGains();
+    savePrefs();
   };
+  $('btnEqReset').onclick = () => {
+    state.eqPreset = 'flat';
+    state.eqGains = [0, 0, 0, 0, 0];
+    state.eqEnabled = true;
+    ensureAudioGraph();
+    applyEqGains();
+    savePrefs();
+    renderEqModal();
+    toast('EQ 已重設為原音');
+  };
+
+  // URL Modal events
+  $('btnAddUrl').onclick = () => { $('urlModal').classList.remove('hidden'); $('streamUrlInput').focus(); };
   const closeModal = () => $('urlModal').classList.add('hidden');
   $('btnCloseModal').onclick = closeModal;
   $('btnCancelUrl').onclick = closeModal;
@@ -821,12 +1075,7 @@
   };
 
   $('btnClearAll').onclick = async () => {
-    if (state.tab === 'queue') {
-      state.queue = [];
-      render();
-      toast('已清空播放佇列');
-      return;
-    }
+    if (state.tab === 'queue') { state.queue = []; render(); toast('已清空播放佇列'); return; }
     if (state.tracks.length === 0) return;
     if (!confirm('確定要清空本機播放庫嗎？')) return;
     await dbClearTracks();
@@ -844,16 +1093,10 @@
 
   // Drag & Drop
   ['dragenter', 'dragover'].forEach((ev) => {
-    dropZoneEl.addEventListener(ev, (e) => {
-      e.preventDefault();
-      dropZoneEl.classList.add('drag-over');
-    });
+    dropZoneEl.addEventListener(ev, (e) => { e.preventDefault(); dropZoneEl.classList.add('drag-over'); });
   });
   ['dragleave', 'drop'].forEach((ev) => {
-    dropZoneEl.addEventListener(ev, (e) => {
-      e.preventDefault();
-      dropZoneEl.classList.remove('drag-over');
-    });
+    dropZoneEl.addEventListener(ev, (e) => { e.preventDefault(); dropZoneEl.classList.remove('drag-over'); });
   });
   dropZoneEl.addEventListener('drop', (e) => {
     if (e.dataTransfer?.files?.length) importFiles(e.dataTransfer.files);
@@ -861,10 +1104,7 @@
 
   // Transport
   $('btnPlay').onclick = () => togglePlay();
-  $('btnPrev').onclick = () => {
-    if (audio.currentTime > 3) audio.currentTime = 0;
-    else playAdjacent(-1);
-  };
+  $('btnPrev').onclick = () => { if (audio.currentTime > 3) audio.currentTime = 0; else playAdjacent(-1); };
   $('btnNext').onclick = () => playAdjacent(1);
 
   $('btnShuffle').onclick = () => {
@@ -879,8 +1119,7 @@
     state.repeat = order[(order.indexOf(state.repeat) + 1) % order.length];
     savePrefs();
     applyModeButtons();
-    const label = state.repeat === 'one' ? '單曲循環' : state.repeat === 'all' ? '列表循環' : '關閉循環';
-    toast(label);
+    toast(state.repeat === 'one' ? '單曲循環' : state.repeat === 'all' ? '列表循環' : '關閉循環');
   };
 
   $('btnSpeed').onclick = () => {
@@ -888,14 +1127,6 @@
     audio.playbackRate = SPEEDS[state.speedIdx];
     savePrefs();
     applyModeButtons();
-  };
-
-  $('btnEq').onclick = () => {
-    state.eqIdx = (state.eqIdx + 1) % EQ_PRESETS.length;
-    ensureAudioGraph();
-    applyEq();
-    savePrefs();
-    toast(`音效模式：${EQ_PRESETS[state.eqIdx].name}`);
   };
 
   $('btnTimer').onclick = () => {
@@ -923,17 +1154,12 @@
     render();
   };
 
-  // Seek & Volume
   seekBar.oninput = () => {
     state.isSeeking = true;
-    if (Number.isFinite(audio.duration)) {
-      $('timeCurrent').textContent = fmtTime((seekBar.value / 1000) * audio.duration);
-    }
+    if (Number.isFinite(audio.duration)) $('timeCurrent').textContent = fmtTime((seekBar.value / 1000) * audio.duration);
   };
   seekBar.onchange = () => {
-    if (Number.isFinite(audio.duration)) {
-      audio.currentTime = (seekBar.value / 1000) * audio.duration;
-    }
+    if (Number.isFinite(audio.duration)) audio.currentTime = (seekBar.value / 1000) * audio.duration;
     state.isSeeking = false;
   };
 
@@ -944,14 +1170,13 @@
     savePrefs();
     applyModeButtons();
   };
-
   $('btnMute').onclick = () => {
     state.muted = !state.muted;
     audio.volume = state.muted ? 0 : state.volume;
     applyModeButtons();
   };
 
-  // Audio Element Lifecycle
+  // Audio Events
   audio.addEventListener('play', updatePlayButtonUI);
   audio.addEventListener('pause', updatePlayButtonUI);
   audio.addEventListener('timeupdate', () => {
@@ -971,28 +1196,23 @@
     }
   });
   audio.addEventListener('ended', () => {
-    if (state.repeat === 'one') {
-      audio.currentTime = 0;
-      audio.play().catch(() => {});
-    } else {
-      playAdjacent(1);
-    }
+    if (state.repeat === 'one') { audio.currentTime = 0; audio.play().catch(() => {}); }
+    else playAdjacent(1);
   });
 
-  // Keyboard Shortcuts (Space, ArrowLeft/Right, M)
   document.addEventListener('keydown', (e) => {
     if (['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
     if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
-    else if (e.code === 'ArrowRight') { audio.currentTime = Math.min(audio.duration || 0, audio.currentTime + 5); }
-    else if (e.code === 'ArrowLeft') { audio.currentTime = Math.max(0, audio.currentTime - 5); }
-    else if (e.key.toLowerCase() === 'm') { $('btnMute').click(); }
+    else if (e.code === 'ArrowRight') audio.currentTime = Math.min(audio.duration || 0, audio.currentTime + 5);
+    else if (e.code === 'ArrowLeft') audio.currentTime = Math.max(0, audio.currentTime - 5);
+    else if (e.key.toLowerCase() === 'm') $('btnMute').click();
   });
 
   // --- Init ---
   async function init() {
     applyTheme();
-    applyEq();
     applyModeButtons();
+    applyEqGains();
     setupMediaSessionHandlers();
     audio.volume = state.volume;
 

@@ -35,7 +35,9 @@ class TrackAdapter(
 
         with(holder.binding) {
             tvTitle.text = track.title
-            tvArtist.text = "${track.format} · ${track.artist}"
+            val badge = track.qualityBadge()
+            val spec = track.specLine()
+            tvArtist.text = listOf(badge, spec, track.artist).filter { it.isNotBlank() }.joinToString(" · ")
             tvDuration.text = formatDuration(track.durationMs)
 
             ivLeading.setImageResource(if (isActive) R.drawable.ic_equalizer else R.drawable.ic_music)
@@ -50,9 +52,7 @@ class TrackAdapter(
     private fun formatDuration(ms: Long): String {
         if (ms <= 0L) return "--:--"
         val totalSec = ms / 1000
-        val m = totalSec / 60
-        val s = totalSec % 60
-        return String.format("%d:%02d", m, s)
+        return String.format("%d:%02d", totalSec / 60, totalSec % 60)
     }
 
     class VH(val binding: ItemTrackBinding) : RecyclerView.ViewHolder(binding.root)

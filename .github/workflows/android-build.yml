@@ -32,20 +32,24 @@ jobs:
 
       - name: Rename APK
         run: |
-          cp android/app/build/outputs/apk/release/app-release.apk wusper-music-v1.0.0.apk
+          cp android/app/build/outputs/apk/release/app-release.apk wusper-music-v1.1.0.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: wusper-music-apk
-          path: wusper-music-v1.0.0.apk
+          path: wusper-music-v1.1.0.apk
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.0
-          name: Wusper Music v1.0.0
+          tag_name: v1.1.0
+          name: Wusper Music v1.1.0
           body: |
-            輕量、零廣告、快速啟動的現代黑白平面流線體音樂播放器（支援背景與鎖屏播放）。
-            下載下方 `wusper-music-v1.0.0.apk` 即可直接安裝於 Android 裝置。
-          files: wusper-music-v1.0.0.apk
+            ### v1.1.0 更新內容
+            - **自動跟隨系統主題**（自動 / 純黑 / 純白三段切換）
+            - **音質與取樣率偵測**（即時顯示 HI-RES / 無損 / DOLBY / HQ、取樣率 kHz、位元深度與位元率）
+            - **杜比與無損高解析支援**（啟用 Float 高精度音訊輸出與系統空間音訊 / Dolby Atmos / FLAC / ALAC / WAV 解碼）
+            - **5 段硬體等化器 (EQ)**（支援原音／重低音／人聲／清澈／空間預設與自訂頻段）
+            - **單曲全螢幕播放器**（點擊底部迷你播放列展開全螢幕沉浸介面、內嵌專輯封面與完整控制）
+          files: wusper-music-v1.1.0.apk

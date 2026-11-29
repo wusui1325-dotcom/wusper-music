@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#0A0A0A" id="metaThemeColor" />
-  <meta name="description" content="Wusper Music — 輕量、零廣告、快速啟動的現代黑白平面流線體音樂播放器，支援背景播放" />
+  <meta name="theme-color" content="#080808" id="metaThemeColor" />
+  <meta name="description" content="Wusper Music — 輕量、零廣告、快速啟動的現代黑白平面流線體音樂播放器，支援無損/杜比、EQ 與背景播放" />
   <title>Wusper Music</title>
   <link rel="icon" type="image/svg+xml" href="/icon.svg" />
   <link rel="manifest" href="/manifest.json" />
@@ -25,12 +25,12 @@
         </span>
         <div class="brand-text">
           <h1>Wusper Music</h1>
-          <span class="brand-sub">MONO · ZERO ADS</span>
+          <span class="brand-sub">MONO · HI-RES · ZERO ADS</span>
         </div>
       </div>
 
       <div class="top-actions">
-        <button class="pill-btn primary" id="btnImportFiles" title="匯入音訊檔案">
+        <button class="pill-btn primary" id="btnImportFiles" title="匯入音訊檔案（支援 FLAC / WAV / ALAC / Dolby / MP3）">
           <svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
           <span>匯入音樂</span>
         </button>
@@ -42,8 +42,9 @@
           <svg class="ico" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.07 0l2.83-2.83a5 5 0 1 0-7.07-7.07L11.4 4.5"/><path d="M14 11a5 5 0 0 0-7.07 0L4.1 13.83a5 5 0 0 0 7.07 7.07l1.41-1.41"/></svg>
           <span class="hide-sm">串流連結</span>
         </button>
-        <button class="icon-btn" id="btnTheme" title="切換黑白主題" aria-label="切換黑白主題">
-          <svg class="ico" id="icoTheme" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+        <button class="pill-btn sm" id="btnTheme" title="切換主題（自動 / 深色 / 淺色）" aria-label="切換主題">
+          <svg class="ico xs" id="icoTheme" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v18a9 9 0 0 0 0-18z" fill="currentColor" stroke="none"/></svg>
+          <span id="themeLabel" class="hide-sm">自動</span>
         </button>
         <a class="icon-btn" href="https://github.com/wusui1325-dotcom/wusper-music" target="_blank" rel="noopener noreferrer" title="GitHub 開源庫" aria-label="GitHub 開源庫">
           <svg class="ico" viewBox="0 0 24 24"><path d="M9 19c-4.5 1.5-4.5-2.5-6-3m12 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 19 4.77 5.07 5.07 0 0 0 18.91 1S17.73.65 15 2.48a13.38 13.38 0 0 0-6 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"/></svg>
@@ -78,7 +79,7 @@
         <div class="toolbar">
           <div class="search-capsule">
             <svg class="ico search-ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
-            <input type="text" id="searchInput" placeholder="搜尋曲目、演出者或格式..." autocomplete="off" />
+            <input type="text" id="searchInput" placeholder="搜尋曲目、演出者、格式或取樣率..." autocomplete="off" />
             <button class="icon-btn xs hidden" id="btnClearSearch" title="清除搜尋" aria-label="清除搜尋">
               <svg class="ico" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>
             </button>
@@ -87,7 +88,7 @@
             <svg class="ico" viewBox="0 0 24 24"><path d="M7 4v16M7 4l-3 3M7 4l3 3M17 20V4M17 20l-3-3M17 20l3-3"/></svg>
             <span id="sortLabel">最新</span>
           </button>
-          <button class="pill-btn sm" id="btnDemo" title="載入離線示範音軌">
+          <button class="pill-btn sm" id="btnDemo" title="載入 48kHz 無損示範音軌">
             <svg class="ico" viewBox="0 0 24 24"><path d="M2 12h3l2-6 4 12 3-8 2 4h6"/></svg>
             <span>示範音軌</span>
           </button>
@@ -103,7 +104,7 @@
               <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/><path d="M12 3a9 9 0 0 1 9 9"/></svg>
             </div>
             <h2>純粹聆聽，零干擾</h2>
-            <p>拖放 MP3 / FLAC / WAV / M4A / OGG 到此處，或匯入本機檔案與資料夾。支援離線儲存與背景鎖屏控制。</p>
+            <p>拖放 FLAC / WAV / ALAC / Dolby (AC3/EC3) / MP3 / M4A / OGG 到此處，自動解析音質與取樣率，支援 5 段 EQ 與背景播放。</p>
             <div class="empty-actions">
               <button class="pill-btn primary" id="btnEmptyImport">
                 <svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
@@ -111,7 +112,7 @@
               </button>
               <button class="pill-btn" id="btnEmptyDemo">
                 <svg class="ico" viewBox="0 0 24 24"><path d="M2 12h3l2-6 4 12 3-8 2 4h6"/></svg>
-                <span>試聽示範音軌</span>
+                <span>試聽無損示範</span>
               </button>
             </div>
           </div>
@@ -125,9 +126,14 @@
         <div class="player-card">
           <div class="stage-visual">
             <canvas id="visualizer" width="480" height="180" aria-hidden="true"></canvas>
-            <div class="stage-badge" id="formatBadge">
-              <svg class="ico xs" viewBox="0 0 24 24"><path d="M12 3v18M8 7v10M16 7v10M4 10v4M20 10v4"/></svg>
-              <span>READY</span>
+            <div class="stage-badges">
+              <div class="stage-badge" id="qualityBadge">
+                <svg class="ico xs" viewBox="0 0 24 24"><path d="M12 3v18M8 7v10M16 7v10M4 10v4M20 10v4"/></svg>
+                <span>READY</span>
+              </div>
+              <div class="stage-badge subtle hidden" id="sampleRateBadge">
+                <span>48 kHz</span>
+              </div>
             </div>
           </div>
 
@@ -169,15 +175,15 @@
             </button>
           </div>
 
-          <!-- Secondary Utilities: Speed, EQ, Timer, Volume -->
+          <!-- Secondary Utilities: Speed, 5-Band EQ, Timer -->
           <div class="util-row">
             <button class="chip-btn" id="btnSpeed" title="播放倍速">
               <svg class="ico xs" viewBox="0 0 24 24"><path d="M12 14l4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>
               <span id="speedLabel">1.0×</span>
             </button>
-            <button class="chip-btn" id="btnEq" title="音效預設">
+            <button class="chip-btn" id="btnEq" title="開啟 5 段等化器">
               <svg class="ico xs" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>
-              <span id="eqLabel">原音</span>
+              <span id="eqLabel">EQ 原音</span>
             </button>
             <button class="chip-btn" id="btnTimer" title="睡眠定時">
               <svg class="ico xs" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/></svg>
@@ -197,6 +203,42 @@
     </main>
   </div>
 
+  <!-- 5-Band Interactive Equalizer Modal -->
+  <div class="modal-backdrop hidden" id="eqModal" role="dialog" aria-modal="true" aria-labelledby="eqModalTitle">
+    <div class="modal-card eq-modal-card">
+      <div class="modal-head">
+        <h3 id="eqModalTitle">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>
+          <span>5 段等化器 (EQ)</span>
+        </h3>
+        <div class="eq-head-actions">
+          <button class="pill-btn sm" id="btnEqToggle">
+            <svg class="ico xs" viewBox="0 0 24 24"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><path d="M12 2v10"/></svg>
+            <span id="eqToggleLabel">開啟</span>
+          </button>
+          <button class="icon-btn sm" id="btnCloseEq" aria-label="關閉">
+            <svg class="ico" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="eq-presets" id="eqPresets"></div>
+
+      <div class="eq-bands" id="eqBands"></div>
+
+      <div class="modal-actions">
+        <button type="button" class="pill-btn sm" id="btnEqReset">
+          <svg class="ico xs" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+          <span>重設原音</span>
+        </button>
+        <button type="button" class="pill-btn sm primary" id="btnEqDone">
+          <svg class="ico xs" viewBox="0 0 24 24"><path d="M5 12l5 5L20 7"/></svg>
+          <span>完成</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- Add Stream URL Modal -->
   <div class="modal-backdrop hidden" id="urlModal" role="dialog" aria-modal="true" aria-labelledby="urlModalTitle">
     <div class="modal-card">
@@ -211,8 +253,8 @@
       </div>
       <form id="urlForm" class="modal-body">
         <label class="field">
-          <span>音訊直鏈 (MP3 / FLAC / OGG / M4A / 廣播串流)</span>
-          <input type="url" id="streamUrlInput" required placeholder="https://example.com/audio.mp3" />
+          <span>音訊直鏈 (FLAC / WAV / MP3 / M4A / OGG / 串流)</span>
+          <input type="url" id="streamUrlInput" required placeholder="https://example.com/audio.flac" />
         </label>
         <label class="field">
           <span>曲目標題（選填）</span>
@@ -232,9 +274,9 @@
     </div>
   </div>
 
-  <!-- Hidden File Inputs -->
-  <input type="file" id="fileInput" accept="audio/*" multiple hidden />
-  <input type="file" id="folderInput" accept="audio/*" webkitdirectory directory multiple hidden />
+  <!-- Hidden File Inputs (Supports Lossless & Dolby extensions) -->
+  <input type="file" id="fileInput" accept="audio/*,.flac,.wav,.alac,.aiff,.aif,.ac3,.ec3,.eac3,.m4a,.mp3,.ogg,.opus,.aac" multiple hidden />
+  <input type="file" id="folderInput" accept="audio/*,.flac,.wav,.alac,.aiff,.aif,.ac3,.ec3,.eac3,.m4a,.mp3,.ogg,.opus,.aac" webkitdirectory directory multiple hidden />
 
   <!-- Toast -->
   <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>

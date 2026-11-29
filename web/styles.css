@@ -302,10 +302,6 @@ button {
   background: rgba(128, 128, 128, 0.22);
 }
 
-.nav-pill.active .badge {
-  background: rgba(128, 128, 128, 0.25);
-}
-
 /* Toolbar */
 .toolbar {
   display: flex;
@@ -403,7 +399,7 @@ button {
 }
 
 .empty-state p {
-  max-width: 380px;
+  max-width: 400px;
   color: var(--fg-muted);
   font-size: 13px;
 }
@@ -511,15 +507,32 @@ button {
   text-overflow: ellipsis;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
+  margin-top: 2px;
 }
 
 .fmt-tag {
-  font-size: 10px;
+  font-size: 9.5px;
+  font-weight: 700;
   letter-spacing: 0.05em;
-  padding: 0 6px;
+  padding: 1px 6px;
   border-radius: var(--radius-pill);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
+  color: var(--fg);
+  flex-shrink: 0;
+}
+
+.fmt-tag.hi {
+  background: var(--accent);
+  color: var(--accent-fg);
+  border-color: var(--accent);
+}
+
+.sr-tag {
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-muted);
+  flex-shrink: 0;
 }
 
 .track-dur {
@@ -590,21 +603,43 @@ button {
   display: block;
 }
 
-.stage-badge {
+.stage-badges {
   position: absolute;
   top: 12px;
   left: 12px;
+  right: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.stage-badge {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   padding: 4px 10px;
   border-radius: var(--radius-pill);
   background: var(--surface);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--fg);
+}
+
+.stage-badge.hi {
+  background: var(--accent);
+  color: var(--accent-fg);
+  border-color: var(--accent);
+}
+
+.stage-badge.subtle {
+  font-weight: 500;
   color: var(--fg-muted);
+  border-color: var(--border);
+  font-variant-numeric: tabular-nums;
 }
 
 .now-meta {
@@ -797,10 +832,15 @@ button {
   gap: 16px;
 }
 
+.eq-modal-card {
+  max-width: 480px;
+}
+
 .modal-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
 }
 
 .modal-head h3 {
@@ -809,6 +849,68 @@ button {
   gap: 8px;
   font-size: 15px;
   font-weight: 700;
+}
+
+.eq-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.eq-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.eq-preset-pill {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-weight: 500;
+  transition: all 0.16s var(--ease);
+}
+
+.eq-preset-pill.active {
+  background: var(--accent);
+  color: var(--accent-fg);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+
+.eq-bands {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 18px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.eq-band-row {
+  display: grid;
+  grid-template-columns: 54px minmax(0, 1fr) 48px;
+  align-items: center;
+  gap: 10px;
+}
+
+.eq-band-freq {
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg);
+}
+
+.eq-band-val {
+  font-size: 11.5px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-muted);
 }
 
 .modal-body {
@@ -885,7 +987,7 @@ button {
     max-height: none;
   }
   .stage-visual {
-    height: 120px;
+    height: 126px;
   }
 }
 

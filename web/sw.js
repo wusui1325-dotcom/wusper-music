@@ -1,4 +1,4 @@
-const CACHE_NAME = 'wusper-music-v1';
+const CACHE_NAME = 'wusper-music-v2';
 const ASSETS = [
   '/',
   '/index.html',
