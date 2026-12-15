@@ -9,8 +9,6 @@ import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
-import androidx.media3.common.audio.AudioProcessor
-import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -18,6 +16,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.audio.TeeAudioProcessor
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import java.nio.ByteBuffer
@@ -77,51 +76,29 @@ data class LiveAudioSpec(
 }
 
 @OptIn(UnstableApi::class)
-private class AudioTapProcessor : BaseAudioProcessor() {
+private class VisualizerAudioBufferSink : TeeAudioProcessor.AudioBufferSink {
 
+    @Volatile private var sampleRateHz: Int = 48000
+    @Volatile private var channelCount: Int = 2
+    @Volatile private var encoding: Int = C.ENCODING_PCM_16BIT
     private var monoScratch = FloatArray(4096)
 
-    override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
-        return when (inputAudioFormat.encoding) {
-            C.ENCODING_PCM_8BIT,
-            C.ENCODING_PCM_16BIT,
-            C.ENCODING_PCM_24BIT,
-            C.ENCODING_PCM_24BIT_BIG_ENDIAN,
-            C.ENCODING_PCM_32BIT,
-            C.ENCODING_PCM_32BIT_BIG_ENDIAN,
-            C.ENCODING_PCM_FLOAT -> inputAudioFormat
-            else -> AudioProcessor.AudioFormat.NOT_SET
-        }
-    }
-
-    override fun onFlush() {
-        super.onFlush()
+    override fun flush(sampleRateHz: Int, channelCount: Int, encoding: Int) {
+        this.sampleRateHz = if (sampleRateHz > 0) sampleRateHz else 48000
+        this.channelCount = channelCount.coerceAtLeast(1)
+        this.encoding = encoding
         AudioVisualizerBus.clear()
     }
 
-    override fun onReset() {
-        super.onReset()
-        AudioVisualizerBus.clear()
-    }
-
-    override fun queueInput(inputBuffer: ByteBuffer) {
-        val remaining = inputBuffer.remaining()
+    override fun handleBuffer(buffer: ByteBuffer) {
+        val remaining = buffer.remaining()
         if (remaining <= 0) return
 
-        tapBuffer(inputBuffer.duplicate(), remaining)
-
-        val out = replaceOutputBuffer(remaining)
-        out.put(inputBuffer)
-        out.flip()
-    }
-
-    private fun tapBuffer(buf: ByteBuffer, byteCount: Int) {
-        val fmt = inputAudioFormat
-        val channels = fmt.channelCount.coerceAtLeast(1)
-        val encoding = fmt.encoding
+        val chCount = channelCount.coerceAtLeast(1)
+        val enc = encoding
         val bytesPerSample: Int
         val encodingName: String
-        when (encoding) {
+        when (enc) {
             C.ENCODING_PCM_8BIT -> { bytesPerSample = 1; encodingName = "PCM 8-bit" }
             C.ENCODING_PCM_16BIT -> { bytesPerSample = 2; encodingName = "PCM 16-bit LE" }
             C.ENCODING_PCM_24BIT -> { bytesPerSample = 3; encodingName = "PCM 24-bit LE" }
@@ -132,43 +109,42 @@ private class AudioTapProcessor : BaseAudioProcessor() {
             else -> return
         }
 
-        val isBigEndian = encoding == C.ENCODING_PCM_24BIT_BIG_ENDIAN || encoding == C.ENCODING_PCM_32BIT_BIG_ENDIAN
-        buf.order(if (isBigEndian) ByteOrder.BIG_ENDIAN else ByteOrder.LITTLE_ENDIAN)
+        val dup = buffer.duplicate()
+        val isBigEndian = enc == C.ENCODING_PCM_24BIT_BIG_ENDIAN || enc == C.ENCODING_PCM_32BIT_BIG_ENDIAN
+        dup.order(if (isBigEndian) ByteOrder.BIG_ENDIAN else ByteOrder.LITTLE_ENDIAN)
 
-        val bitDepth = bytesPerSample * 8
-        val frameSize = bytesPerSample * channels
-        val totalFrames = byteCount / frameSize
+        val frameSize = bytesPerSample * chCount
+        val totalFrames = remaining / frameSize
         if (totalFrames <= 0) return
 
-        // Contiguous 1:1 PCM capture (zero frame skipping, zero aliasing)
         if (monoScratch.size < totalFrames) {
             monoScratch = FloatArray(totalFrames)
         }
 
-        val startPos = buf.position()
-        val invCh = 1f / channels
+        val startPos = dup.position()
+        val invCh = 1f / chCount
         for (frame in 0 until totalFrames) {
             val base = startPos + frame * frameSize
             var sum = 0f
-            for (ch in 0 until channels) {
+            for (ch in 0 until chCount) {
                 val pos = base + ch * bytesPerSample
-                val sample = when (encoding) {
-                    C.ENCODING_PCM_8BIT -> ((buf.get(pos).toInt() and 0xFF) - 128) / 128f
-                    C.ENCODING_PCM_16BIT -> buf.getShort(pos) / 32768f
-                    C.ENCODING_PCM_FLOAT -> buf.getFloat(pos)
+                val sample = when (enc) {
+                    C.ENCODING_PCM_8BIT -> ((dup.get(pos).toInt() and 0xFF) - 128) / 128f
+                    C.ENCODING_PCM_16BIT -> dup.getShort(pos) / 32768f
+                    C.ENCODING_PCM_FLOAT -> dup.getFloat(pos)
                     C.ENCODING_PCM_24BIT -> {
-                        val b0 = buf.get(pos).toInt() and 0xFF
-                        val b1 = buf.get(pos + 1).toInt() and 0xFF
-                        val b2 = buf.get(pos + 2).toInt()
+                        val b0 = dup.get(pos).toInt() and 0xFF
+                        val b1 = dup.get(pos + 1).toInt() and 0xFF
+                        val b2 = dup.get(pos + 2).toInt()
                         ((b2 shl 16) or (b1 shl 8) or b0) / 8388608f
                     }
                     C.ENCODING_PCM_24BIT_BIG_ENDIAN -> {
-                        val b0 = buf.get(pos).toInt()
-                        val b1 = buf.get(pos + 1).toInt() and 0xFF
-                        val b2 = buf.get(pos + 2).toInt() and 0xFF
+                        val b0 = dup.get(pos).toInt()
+                        val b1 = dup.get(pos + 1).toInt() and 0xFF
+                        val b2 = dup.get(pos + 2).toInt() and 0xFF
                         ((b0 shl 16) or (b1 shl 8) or b2) / 8388608f
                     }
-                    C.ENCODING_PCM_32BIT, C.ENCODING_PCM_32BIT_BIG_ENDIAN -> buf.getInt(pos) / 2147483648f
+                    C.ENCODING_PCM_32BIT, C.ENCODING_PCM_32BIT_BIG_ENDIAN -> dup.getInt(pos) / 2147483648f
                     else -> 0f
                 }
                 sum += sample
@@ -179,9 +155,9 @@ private class AudioTapProcessor : BaseAudioProcessor() {
         AudioVisualizerBus.pushMonoSamples(
             samples = monoScratch,
             count = totalFrames,
-            sampleRate = fmt.sampleRate,
-            channels = channels,
-            bitDepth = bitDepth,
+            sampleRate = sampleRateHz,
+            channels = chCount,
+            bitDepth = bytesPerSample * 8,
             encodingName = encodingName
         )
     }
@@ -240,9 +216,12 @@ class PlaybackService : MediaSessionService() {
             .setSpatializationBehavior(C.SPATIALIZATION_BEHAVIOR_AUTO)
             .build()
 
-        val tapProcessor = AudioTapProcessor()
+        // IMPORTANT: In Media3 DefaultAudioSink, setEnableFloatOutput(true) routes 24-bit/32-bit
+        // Hi-Res PCM to toFloatPcmAvailableAudioProcessors, which bypasses all custom AudioProcessors!
+        // Keeping enableFloatOutput = false guarantees TeeAudioProcessor ALWAYS receives 100% of
+        // decoded PCM buffers for 16-bit, 24-bit Hi-Res FLAC/WAV/ALAC, MP3, AAC, Opus, etc.
+        val teeProcessor = TeeAudioProcessor(VisualizerAudioBufferSink())
 
-        // High-precision float/lossless output sink + zero-aliasing PCM tap for real-time FFT visualizer
         val renderersFactory = object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(
                 context: Context,
@@ -250,9 +229,9 @@ class PlaybackService : MediaSessionService() {
                 enableAudioTrackPlaybackParams: Boolean
             ): AudioSink {
                 return DefaultAudioSink.Builder(context)
-                    .setEnableFloatOutput(true)
+                    .setEnableFloatOutput(false)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                    .setAudioProcessors(arrayOf(tapProcessor))
+                    .setAudioProcessors(arrayOf(teeProcessor))
                     .build()
             }
         }.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
@@ -296,7 +275,6 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun onTracksChanged(tracks: Tracks) {
-                // Reset per-track decoder/bitrate fields before populating new track
                 currentLiveSpec = LiveAudioSpec(
                     decoderName = currentLiveSpec.decoderName,
                     audioSessionId = player.audioSessionId

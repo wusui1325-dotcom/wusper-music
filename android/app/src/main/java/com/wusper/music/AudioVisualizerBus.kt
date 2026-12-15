@@ -143,8 +143,7 @@ object AudioVisualizerBus {
 
     fun copyLatestSamples(dest: FloatArray, count: Int): Boolean {
         val n = count.coerceAtMost(RING_SIZE).coerceAtMost(dest.size)
-        val fresh = isPlaybackActive &&
-            filledCount >= 128 &&
+        val fresh = filledCount >= 128 &&
             (System.currentTimeMillis() - lastSampleTimeMs) < 2500L
         if (!fresh) {
             dest.fill(0f, 0, n)
