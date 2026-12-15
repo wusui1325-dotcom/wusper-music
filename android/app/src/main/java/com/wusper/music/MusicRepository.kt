@@ -12,6 +12,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.util.LruCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -987,5 +988,58 @@ class MusicRepository(private val context: Context) {
 
     fun setSortMode(mode: Int) {
         prefs.edit().putInt("sort_mode", mode).apply()
+    }
+
+    private val thumbCache = LruCache<String, Bitmap>(120)
+    private val noThumbIds = HashSet<String>()
+
+    fun peekThumbnail(trackId: String): Bitmap? = thumbCache.get(trackId)
+
+    suspend fun loadThumbnail(track: Track): Bitmap? = withContext(Dispatchers.IO) {
+        thumbCache.get(track.id)?.let { return@withContext it }
+        if (noThumbIds.contains(track.id)) return@withContext null
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(context, track.uri)
+            val bytes = retriever.embeddedPicture
+            if (bytes == null || bytes.isEmpty()) {
+                noThumbIds.add(track.id)
+                return@withContext null
+            }
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            var sample = 1
+            while (bounds.outWidth / sample > 160 && bounds.outHeight / sample > 160) sample *= 2
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+            val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+            if (bmp != null) thumbCache.put(track.id, bmp) else noThumbIds.add(track.id)
+            bmp
+        } catch (_: Exception) {
+            noThumbIds.add(track.id)
+            null
+        } finally {
+            try { retriever.release() } catch (_: Exception) {}
+        }
+    }
+
+    fun recordTrackPlay(trackId: String) {
+        val count = prefs.getInt("play_cnt_$trackId", 0) + 1
+        prefs.edit()
+            .putInt("play_cnt_$trackId", count)
+            .putLong("play_ts_$trackId", System.currentTimeMillis())
+            .apply()
+    }
+
+    fun getPlayCount(trackId: String): Int = prefs.getInt("play_cnt_$trackId", 0)
+
+    fun getLastPlayedAt(trackId: String): Long = prefs.getLong("play_ts_$trackId", 0L)
+
+    fun getSavedLyrics(trackId: String): String? =
+        context.getSharedPreferences("wusper_lyrics_store", Context.MODE_PRIVATE).getString(trackId, null)
+
+    fun saveLyrics(trackId: String, raw: String) {
+        context.getSharedPreferences("wusper_lyrics_store", Context.MODE_PRIVATE).edit()
+            .putString(trackId, raw)
+            .apply()
     }
 }

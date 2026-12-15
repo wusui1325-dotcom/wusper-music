@@ -169,6 +169,18 @@ class PlaybackService : MediaSessionService() {
     companion object {
         @Volatile
         var currentLiveSpec: LiveAudioSpec = LiveAudioSpec()
+
+        @Volatile
+        private var activePlayerRef: ExoPlayer? = null
+
+        fun setSkipSilence(enabled: Boolean) {
+            val p = activePlayerRef ?: return
+            p.applicationLooper.let { looper ->
+                android.os.Handler(looper).post {
+                    try { p.skipSilenceEnabled = enabled } catch (_: Exception) {}
+                }
+            }
+        }
     }
 
     private var mediaSession: MediaSession? = null
@@ -243,7 +255,9 @@ class PlaybackService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
 
+        activePlayerRef = player
         AudioEqEngine.attachToSession(this, player.audioSessionId)
+        player.skipSilenceEnabled = AudioEqEngine.skipSilence
 
         player.addAnalyticsListener(object : AnalyticsListener {
             override fun onAudioDecoderInitialized(
@@ -322,6 +336,7 @@ class PlaybackService : MediaSessionService() {
             player.release()
             release()
         }
+        activePlayerRef = null
         mediaSession = null
         super.onDestroy()
     }

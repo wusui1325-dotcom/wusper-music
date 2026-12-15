@@ -10,20 +10,45 @@
     android:paddingHorizontal="12dp"
     android:paddingVertical="10dp">
 
-    <ImageView
-        android:id="@+id/ivLeading"
-        android:layout_width="38dp"
-        android:layout_height="38dp"
-        android:background="@drawable/bg_icon_circle"
-        android:contentDescription="Track Icon"
-        android:padding="9dp"
-        android:src="@drawable/ic_music"
-        app:tint="@color/fg" />
+    <FrameLayout
+        android:layout_width="44dp"
+        android:layout_height="44dp"
+        android:background="@drawable/bg_thumb_rounded"
+        android:clipToOutline="true">
+
+        <ImageView
+            android:id="@+id/ivLeading"
+            android:layout_width="22dp"
+            android:layout_height="22dp"
+            android:layout_gravity="center"
+            android:contentDescription="Track Icon"
+            android:src="@drawable/ic_music"
+            app:tint="@color/fg_muted" />
+
+        <ImageView
+            android:id="@+id/ivThumb"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:contentDescription="Album Thumbnail"
+            android:scaleType="centerCrop"
+            android:visibility="gone" />
+
+        <ImageView
+            android:id="@+id/ivPlayingBadge"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="#88000000"
+            android:contentDescription="Now Playing"
+            android:padding="11dp"
+            android:src="@drawable/ic_equalizer"
+            android:visibility="gone"
+            app:tint="#FFFFFFFF" />
+    </FrameLayout>
 
     <LinearLayout
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginHorizontal="10dp"
+        android:layout_marginHorizontal="11dp"
         android:layout_weight="1"
         android:orientation="vertical">
 
@@ -37,15 +62,37 @@
             android:textSize="14sp"
             android:textStyle="bold" />
 
-        <TextView
-            android:id="@+id/tvArtist"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:textColor="@color/fg_muted"
-            android:textSize="11.5sp" />
+            android:layout_marginTop="3dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/tvQualityChip"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/bg_quality_chip"
+                android:fontFamily="monospace"
+                android:paddingHorizontal="5dp"
+                android:paddingVertical="1dp"
+                android:textColor="@color/fg"
+                android:textSize="9.5sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/tvArtist"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="@color/fg_muted"
+                android:textSize="11.5sp" />
+        </LinearLayout>
     </LinearLayout>
 
     <TextView
@@ -53,8 +100,9 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginEnd="4dp"
+        android:fontFamily="monospace"
         android:textColor="@color/fg_muted"
-        android:textSize="11.5sp" />
+        android:textSize="11sp" />
 
     <ImageButton
         android:id="@+id/btnRowPlaylist"

@@ -1,12 +1,20 @@
 package com.wusper.music
 
+import android.graphics.Bitmap
 import android.view.LayoutInflater
+import android.view.View
 import android.view.ViewGroup
 import androidx.recyclerview.widget.RecyclerView
 import com.wusper.music.databinding.ItemTrackBinding
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 
 class TrackAdapter(
+    private val scope: CoroutineScope,
+    private val thumbLoader: suspend (Track) -> Bitmap?,
+    private val thumbPeek: (String) -> Bitmap?,
     private val onTrackClick: (Track) -> Unit,
+    private val onTrackLongClick: (Track) -> Unit,
     private val onFavoriteClick: (Track) -> Unit,
     private val onPlaylistClick: (Track) -> Unit
 ) : RecyclerView.Adapter<TrackAdapter.VH>() {
@@ -35,17 +43,48 @@ class TrackAdapter(
         val isFav = favorites.contains(track.id)
 
         with(holder.binding) {
+            root.tag = track.id
             tvTitle.text = track.title
             val badge = track.qualityBadge()
+            if (badge.isNotBlank()) {
+                tvQualityChip.text = badge
+                tvQualityChip.visibility = View.VISIBLE
+            } else {
+                tvQualityChip.visibility = View.GONE
+            }
             val spec = track.specLine()
-            tvArtist.text = listOf(badge, spec, track.artist).filter { it.isNotBlank() }.joinToString(" · ")
+            tvArtist.text = listOf(spec, track.artist).filter { it.isNotBlank() }.joinToString(" · ")
             tvDuration.text = formatDuration(track.durationMs)
 
-            ivLeading.setImageResource(if (isActive) R.drawable.ic_equalizer else R.drawable.ic_music)
+            ivPlayingBadge.visibility = if (isActive) View.VISIBLE else View.GONE
             btnRowFav.setImageResource(if (isFav) R.drawable.ic_heart_filled else R.drawable.ic_heart)
+
+            // Instant cached thumbnail or async load without flicker
+            val cached = thumbPeek(track.id)
+            if (cached != null) {
+                ivThumb.setImageBitmap(cached)
+                ivThumb.visibility = View.VISIBLE
+                ivLeading.visibility = View.GONE
+            } else {
+                ivThumb.setImageDrawable(null)
+                ivThumb.visibility = View.GONE
+                ivLeading.visibility = View.VISIBLE
+                scope.launch {
+                    val bmp = thumbLoader(track)
+                    if (root.tag == track.id && bmp != null) {
+                        ivThumb.setImageBitmap(bmp)
+                        ivThumb.visibility = View.VISIBLE
+                        ivLeading.visibility = View.GONE
+                    }
+                }
+            }
 
             root.isSelected = isActive
             root.setOnClickListener { onTrackClick(track) }
+            root.setOnLongClickListener {
+                onTrackLongClick(track)
+                true
+            }
             btnRowFav.setOnClickListener { onFavoriteClick(track) }
             btnRowPlaylist.setOnClickListener { onPlaylistClick(track) }
         }

@@ -26,7 +26,8 @@ data class VisualizerParams(
     var beatShake: Float = 1.00f,        // 節拍鏡頭微震 1.00
     var showGrid: Boolean = false,       // 建築參考格線 OFF
     var showPeakCaps: Boolean = true,    // 峰值殘留頂帽 ON
-    var showHud: Boolean = true          // 畫面角落 HUD 資訊 ON
+    var showHud: Boolean = true,         // 畫面角落 HUD 資訊 ON
+    var visualStyle: Int = 0             // 0=波紋 Radial, 1=頻譜 Horizon, 2=軌道 Orbital
 )
 
 object AudioVisualizerBus {
@@ -181,6 +182,7 @@ object AudioVisualizerBus {
         params.showGrid = p.getBoolean("showGrid", false)
         params.showPeakCaps = p.getBoolean("showPeakCaps", true)
         params.showHud = p.getBoolean("showHud", true)
+        params.visualStyle = p.getInt("visualStyle", 0).coerceIn(0, 2)
     }
 
     fun saveParams(context: Context) {
@@ -202,6 +204,7 @@ object AudioVisualizerBus {
             .putBoolean("showGrid", params.showGrid)
             .putBoolean("showPeakCaps", params.showPeakCaps)
             .putBoolean("showHud", params.showHud)
+            .putInt("visualStyle", params.visualStyle)
             .apply()
     }
 
@@ -224,6 +227,7 @@ object AudioVisualizerBus {
         params.showGrid = def.showGrid
         params.showPeakCaps = def.showPeakCaps
         params.showHud = def.showHud
+        params.visualStyle = def.visualStyle
         saveParams(context)
     }
 }

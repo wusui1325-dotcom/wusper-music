@@ -449,6 +449,7 @@
 
                 <TextView
                     android:id="@+id/tvFullLiveBitrate"
+                    android:fontFamily="monospace"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="3dp"
@@ -457,6 +458,18 @@
                     android:textSize="10.5sp"
                     android:textStyle="bold" />
             </LinearLayout>
+
+            <ImageButton
+                android:id="@+id/btnFullLyrics"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/bg_icon_circle"
+                android:contentDescription="同步歌詞"
+                android:padding="9dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_lyrics"
+                app:tint="@color/fg" />
 
             <ImageButton
                 android:id="@+id/btnFullMediaInfo"
@@ -488,6 +501,7 @@
             android:layout_height="0dp"
             android:layout_marginVertical="18dp"
             android:layout_weight="1"
+            android:id="@+id/fullStageContainer"
             android:background="@drawable/bg_artwork_stage"
             android:clipToOutline="true">
 
@@ -523,6 +537,19 @@
                 android:layout_margin="12dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
+
+                <ImageButton
+                    android:id="@+id/btnVizStyle"
+                    android:layout_width="34dp"
+                    android:layout_height="34dp"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/bg_icon_circle"
+                    android:contentDescription="切換視覺風格"
+                    android:padding="7dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_visual_style"
+                    android:visibility="gone"
+                    app:tint="@color/fg" />
 
                 <ImageButton
                     android:id="@+id/btnVizParams"
@@ -646,6 +673,7 @@
 
             <TextView
                 android:id="@+id/tvFullCurrentTime"
+                    android:fontFamily="monospace"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
@@ -655,6 +683,7 @@
 
             <TextView
                 android:id="@+id/tvFullTotalTime"
+                    android:fontFamily="monospace"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="0:00"

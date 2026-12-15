@@ -13,6 +13,7 @@ import android.util.AttributeSet
 import android.view.View
 import androidx.core.content.ContextCompat
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.ln
@@ -449,73 +450,181 @@ class AudioRippleVisualizerView @JvmOverloads constructor(
             }
 
             val strokePx = max(1f, p.lineWidth * dp * 0.72f)
+            when (p.visualStyle) {
+                1 -> {
+                    // Style 1: HORIZON — Mirrored Architectural Spectrum Bars + Live PCM Waveform Ribbon
+                    val padX = w * 0.08f
+                    val usableW = (w - padX * 2f).coerceAtLeast(40f)
+                    val barCount = densityCount.coerceAtMost(96)
+                    val stepX = usableW / barCount
+                    val maxHalfH = h * 0.28f * p.scale * pulseMult
+                    val midY = cy
 
-            // 2. Outer fluid audio-reactive ripple contour (smooth Bezier envelope over live FFT)
-            strokePaint.strokeWidth = max(1.1f * dp, strokePx * 0.85f)
-            strokePaint.color = Color.argb(
-                (95 + (bassEnergy * 115).toInt()).coerceIn(85, 225),
-                Color.red(fgColor),
-                Color.green(fgColor),
-                Color.blue(fgColor)
-            )
-            buildSmoothClosedWavePath(outerWavePath, cx, cy, densityCount) { idx ->
-                baseRadius + smoothBins[idx] * maxBarLen * 0.92f
-            }
-            tc.drawPath(outerWavePath, strokePaint)
+                    // Subtle horizon axis
+                    strokePaint.strokeWidth = 1f * dp
+                    strokePaint.color = Color.argb(55, Color.red(fgColor), Color.green(fgColor), Color.blue(fgColor))
+                    tc.drawLine(padX, midY, w - padX, midY, strokePaint)
 
-            // 3. Inner reactive ripple contour (mirrored harmonic depth)
-            strokePaint.strokeWidth = max(1f, strokePx * 0.58f)
-            strokePaint.color = Color.argb(120, Color.red(fgColor), Color.green(fgColor), Color.blue(fgColor))
-            buildSmoothClosedWavePath(innerWavePath, cx, cy, densityCount) { idx ->
-                val mirrorIdx = (densityCount - 1 - idx)
-                baseRadius * (0.84f - smoothBins[mirrorIdx] * 0.14f)
-            }
-            tc.drawPath(innerWavePath, strokePaint)
+                    strokePaint.strokeWidth = max(1.2f * dp, min(stepX * 0.55f, strokePx * 1.15f))
+                    for (i in 0 until barCount) {
+                        // Symmetrical center-out bass-to-treble layout
+                        val mirror = abs((i - barCount / 2f) / (barCount / 2f))
+                        val binIdx = (mirror * (densityCount - 1)).toInt().coerceIn(0, densityCount - 1)
+                        val mag = smoothBins[binIdx]
+                        val barH = max(1.5f * dp, mag * maxHalfH)
+                        val x = padX + (i + 0.5f) * stepX + shakeX * 0.4f
+                        val alpha = (95 + (mag * 160).toInt()).coerceIn(85, 255)
+                        strokePaint.color = Color.argb(alpha, Color.red(fgColor), Color.green(fgColor), Color.blue(fgColor))
+                        tc.drawLine(x, midY - barH, x, midY + barH, strokePaint)
 
-            // 4. Radial N-element FFT frequency rays + Peak Hold Caps
-            strokePaint.strokeWidth = strokePx
-            for (i in 0 until densityCount) {
-                val angle = rotationAngle + (i.toFloat() / densityCount) * (2f * PI.toFloat())
-                val cosA = cos(angle)
-                val sinA = sin(angle)
-                val mag = smoothBins[i]
-                val r0 = baseRadius
-                val r1 = baseRadius + max(1.5f * dp, mag * maxBarLen)
+                        if (p.showPeakCaps && peakCaps[binIdx] > 0.015f) {
+                            val capY = peakCaps[binIdx] * maxHalfH + 4.5f * dp
+                            fillPaint.color = Color.argb(235, Color.red(fgColor), Color.green(fgColor), Color.blue(fgColor))
+                            val rCap = max(1.3f * dp, strokePx * 0.42f)
+                            tc.drawCircle(x, midY - capY, rCap, fillPaint)
+                            tc.drawCircle(x, midY + capY, rCap, fillPaint)
+                        }
+                    }
 
-                val alpha = (95 + (mag * 160).toInt()).coerceIn(85, 255)
-                strokePaint.color = Color.argb(alpha, Color.red(fgColor), Color.green(fgColor), Color.blue(fgColor))
-                tc.drawLine(cx + cosA * r0, cy + sinA * r0, cx + cosA * r1, cy + sinA * r1, strokePaint)
+                    // Live PCM oscilloscope ribbon across the horizon
+                    val oscPts = 128
+                    oscPath.reset()
+                    val ribbonAmp = h * 0.14f * p.sensitivity.coerceIn(0.4f, 2.0f)
+                    for (i in 0 until oscPts) {
+                        val x = padX + (i.toFloat() / (oscPts - 1)) * usableW
+                        val sVal = if (hasAudio) sampleBuf[(i * fftN) / oscPts] else 0f
+                        val y = midY + sVal * ribbonAmp
+                        if (i == 0) oscPath.moveTo(x, y) else oscPath.lineTo(x, y)
+                    }
+                    strokePaint.strokeWidth = max(1.2f * dp, strokePx * 0.6f)
+                    strokePaint.color = Color.argb(if (hasAudio) 200 else 75, Color.red(fgColor), Color.green(fgColor), Color.blue(fgColor))
+                    tc.drawPath(oscPath, strokePaint)
+                }
 
-                if (p.showPeakCaps && peakCaps[i] > 0.015f) {
-                    val capR = baseRadius + peakCaps[i] * maxBarLen + 4.5f * dp
-                    fillPaint.color = Color.argb(235, Color.red(fgColor), Color.green(fgColor), Color.blue(fgColor))
-                    tc.drawCircle(cx + cosA * capR, cy + sinA * capR, max(1.4f * dp, strokePx * 0.44f), fillPaint)
+                2 -> {
+                    // Style 2: ORBITAL — 3-Band Concentric Harmonic Orbits + Live PCM Mandala Core
+                    val bassR = baseRadius * (1.28f + bassEnergy * 0.35f)
+                    val midR = baseRadius * (0.96f + midEnergy * 0.28f)
+                    val trebleR = baseRadius * (0.68f + trebleEnergy * 0.22f)
+
+                    // Outer Bass smooth wave orbit
+                    strokePaint.strokeWidth = max(1.5f * dp, strokePx * 0.95f)
+                    strokePaint.color = Color.argb((120 + (bassEnergy * 135).toInt()).coerceIn(95, 255), Color.red(fgColor), Color.green(fgColor), Color.blue(fgColor))
+                    buildSmoothClosedWavePath(outerWavePath, cx, cy, densityCount) { idx ->
+                        val bIdx = (idx % max(1, densityCount / 3))
+                        bassR + smoothBins[bIdx] * maxBarLen * 0.65f
+                    }
+                    tc.drawPath(outerWavePath, strokePaint)
+
+                    // Middle Mid-band smooth wave orbit (counter-rotated)
+                    strokePaint.strokeWidth = max(1.1f * dp, strokePx * 0.72f)
+                    strokePaint.color = Color.argb((105 + (midEnergy * 140).toInt()).coerceIn(85, 240), Color.red(fgColor), Color.green(fgColor), Color.blue(fgColor))
+                    buildSmoothClosedWavePath(innerWavePath, cx, cy, densityCount) { idx ->
+                        val mStart = densityCount / 4
+                        val mSpan = max(1, densityCount / 2)
+                        val mIdx = (mStart + (idx % mSpan)).coerceIn(0, densityCount - 1)
+                        midR + smoothBins[mIdx] * maxBarLen * 0.55f
+                    }
+                    tc.drawPath(innerWavePath, strokePaint)
+
+                    // Orbital peak dots around treble ring
+                    if (p.showPeakCaps) {
+                        val step = max(1, densityCount / 48)
+                        var idx = 0
+                        while (idx < densityCount) {
+                            val angle = -rotationAngle * 1.6f + (idx.toFloat() / densityCount) * (2f * PI.toFloat())
+                            val r = trebleR + peakCaps[idx] * maxBarLen * 0.42f
+                            fillPaint.color = Color.argb((110 + (peakCaps[idx] * 145).toInt()).coerceIn(90, 255), Color.red(fgColor), Color.green(fgColor), Color.blue(fgColor))
+                            tc.drawCircle(cx + cos(angle) * r, cy + sin(angle) * r, max(1.4f * dp, strokePx * 0.48f), fillPaint)
+                            idx += step
+                        }
+                    }
+
+                    // Live PCM dense oscilloscope core
+                    val oscPts = 128
+                    val oscAmp = trebleR * 0.42f * p.sensitivity.coerceIn(0.4f, 2.0f)
+                    oscPath.reset()
+                    for (i in 0..oscPts) {
+                        val idx = i % oscPts
+                        val angle = rotationAngle * 2f + (idx.toFloat() / oscPts) * (2f * PI.toFloat())
+                        val sVal = if (hasAudio) sampleBuf[(idx * fftN) / oscPts] else 0f
+                        val r = trebleR * 0.72f + sVal * oscAmp
+                        val x = cx + cos(angle) * r
+                        val y = cy + sin(angle) * r
+                        if (i == 0) oscPath.moveTo(x, y) else oscPath.lineTo(x, y)
+                    }
+                    oscPath.close()
+                    strokePaint.strokeWidth = max(1.1f * dp, strokePx * 0.62f)
+                    strokePaint.color = Color.argb(if (hasAudio) 215 else 80, Color.red(fgColor), Color.green(fgColor), Color.blue(fgColor))
+                    tc.drawPath(oscPath, strokePaint)
+                }
+
+                else -> {
+                    // Style 0: RADIAL — Fluid Bezier Ripple + 128 Radial FFT Rays + Peak Caps + Live PCM Oscilloscope
+                    strokePaint.strokeWidth = max(1.1f * dp, strokePx * 0.85f)
+                    strokePaint.color = Color.argb(
+                        (95 + (bassEnergy * 115).toInt()).coerceIn(85, 225),
+                        Color.red(fgColor),
+                        Color.green(fgColor),
+                        Color.blue(fgColor)
+                    )
+                    buildSmoothClosedWavePath(outerWavePath, cx, cy, densityCount) { idx ->
+                        baseRadius + smoothBins[idx] * maxBarLen * 0.92f
+                    }
+                    tc.drawPath(outerWavePath, strokePaint)
+
+                    strokePaint.strokeWidth = max(1f, strokePx * 0.58f)
+                    strokePaint.color = Color.argb(120, Color.red(fgColor), Color.green(fgColor), Color.blue(fgColor))
+                    buildSmoothClosedWavePath(innerWavePath, cx, cy, densityCount) { idx ->
+                        val mirrorIdx = (densityCount - 1 - idx)
+                        baseRadius * (0.84f - smoothBins[mirrorIdx] * 0.14f)
+                    }
+                    tc.drawPath(innerWavePath, strokePaint)
+
+                    strokePaint.strokeWidth = strokePx
+                    for (i in 0 until densityCount) {
+                        val angle = rotationAngle + (i.toFloat() / densityCount) * (2f * PI.toFloat())
+                        val cosA = cos(angle)
+                        val sinA = sin(angle)
+                        val mag = smoothBins[i]
+                        val r0 = baseRadius
+                        val r1 = baseRadius + max(1.5f * dp, mag * maxBarLen)
+
+                        val alpha = (95 + (mag * 160).toInt()).coerceIn(85, 255)
+                        strokePaint.color = Color.argb(alpha, Color.red(fgColor), Color.green(fgColor), Color.blue(fgColor))
+                        tc.drawLine(cx + cosA * r0, cy + sinA * r0, cx + cosA * r1, cy + sinA * r1, strokePaint)
+
+                        if (p.showPeakCaps && peakCaps[i] > 0.015f) {
+                            val capR = baseRadius + peakCaps[i] * maxBarLen + 4.5f * dp
+                            fillPaint.color = Color.argb(235, Color.red(fgColor), Color.green(fgColor), Color.blue(fgColor))
+                            tc.drawCircle(cx + cosA * capR, cy + sinA * capR, max(1.4f * dp, strokePx * 0.44f), fillPaint)
+                        }
+                    }
+
+                    val oscRadius = baseRadius * 0.58f
+                    val oscAmp = baseRadius * 0.24f * p.sensitivity.coerceIn(0.4f, 2.0f)
+                    val oscPoints = 96
+                    oscPath.reset()
+                    for (i in 0..oscPoints) {
+                        val idx = i % oscPoints
+                        val angle = (idx.toFloat() / oscPoints) * (2f * PI.toFloat())
+                        val sVal = if (hasAudio) sampleBuf[(idx * fftN) / oscPoints] else 0f
+                        val r = oscRadius + sVal * oscAmp
+                        val x = cx + cos(angle) * r
+                        val y = cy + sin(angle) * r
+                        if (i == 0) oscPath.moveTo(x, y) else oscPath.lineTo(x, y)
+                    }
+                    oscPath.close()
+                    strokePaint.strokeWidth = max(1f, strokePx * 0.52f)
+                    strokePaint.color = Color.argb(
+                        if (hasAudio) 175 else 75,
+                        Color.red(fgColor),
+                        Color.green(fgColor),
+                        Color.blue(fgColor)
+                    )
+                    tc.drawPath(oscPath, strokePaint)
                 }
             }
-
-            // 5. Core live PCM time-domain oscilloscope ring (direct raw waveform proof!)
-            val oscRadius = baseRadius * 0.58f
-            val oscAmp = baseRadius * 0.24f * p.sensitivity.coerceIn(0.4f, 2.0f)
-            val oscPoints = 96
-            oscPath.reset()
-            for (i in 0..oscPoints) {
-                val idx = i % oscPoints
-                val angle = (idx.toFloat() / oscPoints) * (2f * PI.toFloat())
-                val sVal = if (hasAudio) sampleBuf[(idx * fftN) / oscPoints] else 0f
-                val r = oscRadius + sVal * oscAmp
-                val x = cx + cos(angle) * r
-                val y = cy + sin(angle) * r
-                if (i == 0) oscPath.moveTo(x, y) else oscPath.lineTo(x, y)
-            }
-            oscPath.close()
-            strokePaint.strokeWidth = max(1f, strokePx * 0.52f)
-            strokePaint.color = Color.argb(
-                if (hasAudio) 175 else 75,
-                Color.red(fgColor),
-                Color.green(fgColor),
-                Color.blue(fgColor)
-            )
-            tc.drawPath(oscPath, strokePaint)
 
             canvas.drawBitmap(tb, 0f, 0f, null)
         } else {
@@ -529,7 +638,8 @@ class AudioRippleVisualizerView @JvmOverloads constructor(
             val pad = 14f * dp
             val lineH = 14f * dp
 
-            val liveTag = if (hasAudio) "LIVE PCM" else if (playing) "SYNC" else "PAUSED"
+            val styleTag = when (p.visualStyle) { 1 -> "HORIZON"; 2 -> "ORBITAL"; else -> "RADIAL" }
+            val liveTag = if (hasAudio) "$styleTag · LIVE" else if (playing) "$styleTag · SYNC" else "$styleTag · PAUSED"
             canvas.drawText("FFT ${p.fftSize} · ${fpsSmooth.toInt()} FPS · $liveTag", pad, pad + lineH, hudPaint)
 
             val br = bitrateTextProvider()

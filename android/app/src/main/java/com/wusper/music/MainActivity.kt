@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.os.Build
@@ -15,12 +16,15 @@ import android.os.Handler
 import android.os.Looper
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.GestureDetector
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.LayoutInflater
 import android.view.View
 import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
@@ -31,8 +35,10 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.session.MediaController
@@ -67,7 +73,9 @@ class MainActivity : AppCompatActivity() {
 
     private var currentTab = 0 // 0 = all, 1 = favorites, 2 = playlists
     private var sortMode = 0 // 0 = newest, 1 = title, 2 = artist, 3 = duration, 4 = quality
-    private val sortLabels = arrayOf("最新", "名稱", "演出者", "時長", "音質")
+    private val sortLabels = arrayOf("最新", "最近播放", "最常播放", "名稱", "演出者", "時長", "音質")
+    private var activeLyricsDialogUpdater: (() -> Unit)? = null
+    private var pendingLrcTrackId: String? = null
     private var searchQuery = ""
     private var isUserSeeking = false
     private var isFullPlayerOpen = false
@@ -90,6 +98,25 @@ class MainActivity : AppCompatActivity() {
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { loadDeviceTracks() }
+
+    private val openLrcLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        val tid = pendingLrcTrackId ?: return@registerForActivityResult
+        if (uri == null) return@registerForActivityResult
+        uiScope.launch {
+            val raw = try {
+                contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+            } catch (_: Exception) { null }
+            if (!raw.isNullOrBlank()) {
+                repo.saveLyrics(tid, raw)
+                Toast.makeText(this@MainActivity, "已載入歌詞檔", Toast.LENGTH_SHORT).show()
+                showLyricsDialog()
+            } else {
+                Toast.makeText(this@MainActivity, "無法讀取歌詞檔案", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 
     private val openDocumentsLauncher = registerForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments()
@@ -120,6 +147,7 @@ class MainActivity : AppCompatActivity() {
             checkAbLoop()
             checkSleepTimer()
             updateQualityDisplay()
+            activeLyricsDialogUpdater?.invoke()
             progressHandler.postDelayed(this, 350L)
         }
     }
@@ -131,6 +159,7 @@ class MainActivity : AppCompatActivity() {
         }
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             clearAbLoop(silent = true)
+            mediaItem?.mediaId?.let { repo.recordTrackPlay(it) }
             updateNowPlayingFromController()
             refreshDisplayedTracks()
         }
@@ -154,6 +183,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        updateSystemBarContrast()
 
         favoriteIds = repo.getFavoriteIds()
         playlists = repo.getPlaylists()
@@ -182,6 +212,13 @@ class MainActivity : AppCompatActivity() {
             else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
         }
         AppCompatDelegate.setDefaultNightMode(delegateMode)
+    }
+
+    private fun updateSystemBarContrast() {
+        val isDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val insets = WindowCompat.getInsetsController(window, window.decorView)
+        insets.isAppearanceLightStatusBars = !isDark
+        insets.isAppearanceLightNavigationBars = !isDark
     }
 
     private fun updateThemeIcon() {
@@ -245,12 +282,65 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupRecycler() {
         adapter = TrackAdapter(
+            scope = uiScope,
+            thumbLoader = { track -> repo.loadThumbnail(track) },
+            thumbPeek = { id -> repo.peekThumbnail(id) },
             onTrackClick = { track -> playTrack(track) },
+            onTrackLongClick = { track -> showTrackContextMenu(track) },
             onFavoriteClick = { track -> toggleFavorite(track.id) },
             onPlaylistClick = { track -> showPlaylistPickerDialog(track.id) }
         )
         binding.rvTracks.layoutManager = LinearLayoutManager(this)
         binding.rvTracks.adapter = adapter
+    }
+
+    private fun showTrackContextMenu(track: Track) {
+        val isFav = favoriteIds.contains(track.id)
+        val actions = arrayOf(
+            "下一首播放 (Play Next)",
+            "加入待播佇列尾端",
+            "檢視 Media Info 專業資訊",
+            "加入播放清單",
+            if (isFav) "移出最愛" else "加入最愛"
+        )
+        AlertDialog.Builder(this)
+            .setTitle(track.title)
+            .setItems(actions) { _, which ->
+                when (which) {
+                    0 -> enqueueTrack(track, playNext = true)
+                    1 -> enqueueTrack(track, playNext = false)
+                    2 -> showMediaInfoDialog(track)
+                    3 -> showPlaylistPickerDialog(track.id)
+                    4 -> toggleFavorite(track.id)
+                }
+            }
+            .show()
+    }
+
+    private fun enqueueTrack(track: Track, playNext: Boolean) {
+        val c = controller ?: return
+        val item = MediaItem.Builder()
+            .setMediaId(track.id)
+            .setUri(track.uri)
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(track.title)
+                    .setArtist(track.artist)
+                    .build()
+            )
+            .build()
+        if (c.mediaItemCount == 0) {
+            playTrack(track)
+            return
+        }
+        if (playNext) {
+            val targetIdx = (c.currentMediaItemIndex + 1).coerceAtMost(c.mediaItemCount)
+            c.addMediaItem(targetIdx, item)
+            Toast.makeText(this, "已排入下一首播放：${track.title}", Toast.LENGTH_SHORT).show()
+        } else {
+            c.addMediaItem(item)
+            Toast.makeText(this, "已加入待播佇列：${track.title}", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun selectTab(tabIndex: Int) {
@@ -330,7 +420,8 @@ class MainActivity : AppCompatActivity() {
 
         // Full-Screen Player actions
         binding.btnCollapseFull.setOnClickListener { closeFullPlayer() }
-        binding.btnFullMediaInfo.setOnClickListener { showMediaInfoDialog() }
+        binding.btnFullLyrics.setOnClickListener { showLyricsDialog() }
+        binding.btnFullMediaInfo.setOnClickListener { showMediaInfoDialog(null) }
         binding.btnFullEqTop.setOnClickListener { showEqDialog() }
         binding.btnFullEqChip.setOnClickListener { showEqDialog() }
         binding.btnToggleStageMode.setOnClickListener {
@@ -338,7 +429,34 @@ class MainActivity : AppCompatActivity() {
             repo.setVisualizerMode(isVisualizerMode)
             applyStageModeUi()
         }
+        binding.btnVizStyle.setOnClickListener {
+            val next = (AudioVisualizerBus.params.visualStyle + 1) % 3
+            AudioVisualizerBus.params.visualStyle = next
+            AudioVisualizerBus.saveParams(this)
+            val names = arrayOf("波紋 Radial", "地平線頻譜 Horizon", "軌道示波 Orbital")
+            Toast.makeText(this, "視覺風格：${names[next]}", Toast.LENGTH_SHORT).show()
+        }
         binding.btnVizParams.setOnClickListener { showVizParamsDialog() }
+
+        // Stage gesture controls: Left/Right swipe to skip track, double-tap to Play/Pause
+        val stageGesture = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(e: MotionEvent): Boolean = true
+            override fun onDoubleTap(e: MotionEvent): Boolean {
+                togglePlayPause()
+                return true
+            }
+            override fun onFling(e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float): Boolean {
+                if (e1 == null) return false
+                val dx = e2.x - e1.x
+                val dy = e2.y - e1.y
+                if (kotlin.math.abs(dx) > 90f && kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.4f && kotlin.math.abs(velocityX) > 250f) {
+                    if (dx < 0) controller?.seekToNextMediaItem() else controller?.seekToPreviousMediaItem()
+                    return true
+                }
+                return false
+            }
+        })
+        binding.fullStageContainer.setOnTouchListener { _, ev -> stageGesture.onTouchEvent(ev) }
         binding.btnFullQueue.setOnClickListener { showQueueDialog() }
         binding.btnFullAddPlaylist.setOnClickListener {
             val activeId = controller?.currentMediaItem?.mediaId
@@ -371,7 +489,7 @@ class MainActivity : AppCompatActivity() {
         binding.btnFullSpeed.setOnClickListener {
             speedIndex = (speedIndex + 1) % speeds.size
             val spd = speeds[speedIndex]
-            controller?.setPlaybackSpeed(spd)
+            controller?.playbackParameters = PlaybackParameters(spd, AudioEqEngine.pitch)
             binding.btnFullSpeed.text = String.format("%.2g×", spd)
             binding.btnFullSpeed.isSelected = spd != 1.0f
         }
@@ -415,7 +533,10 @@ class MainActivity : AppCompatActivity() {
             binding.ivFullArtwork.visibility = View.GONE
             binding.ivFullArtPlaceholder.visibility = View.GONE
             binding.fullRippleVisualizer.visibility = View.VISIBLE
+            binding.btnVizStyle.visibility = View.VISIBLE
             binding.btnVizParams.visibility = View.VISIBLE
+            binding.fullRippleVisualizer.alpha = 0f
+            binding.fullRippleVisualizer.animate().alpha(1f).setDuration(220L).start()
             binding.fullRippleVisualizer.setVisualizerActive(isFullPlayerOpen)
             binding.btnToggleStageMode.text = "封面"
             binding.btnToggleStageMode.isSelected = true
@@ -423,6 +544,7 @@ class MainActivity : AppCompatActivity() {
         } else {
             binding.fullRippleVisualizer.setVisualizerActive(false)
             binding.fullRippleVisualizer.visibility = View.GONE
+            binding.btnVizStyle.visibility = View.GONE
             binding.btnVizParams.visibility = View.GONE
             binding.ivFullArtwork.visibility = if (hasLoadedArtwork) View.VISIBLE else View.GONE
             binding.ivFullArtPlaceholder.visibility = if (hasLoadedArtwork) View.GONE else View.VISIBLE
@@ -508,10 +630,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     // --- Media Info Dialog (Pro-Grade Multi-Section Inspector) ---
-    private fun showMediaInfoDialog() {
+    private fun showMediaInfoDialog(targetTrack: Track? = null) {
         val currentItem = controller?.currentMediaItem
         val activeId = currentItem?.mediaId
-        val track = activeId?.let { id -> getCombinedTracks().find { it.id == id } } ?: run {
+        val track = targetTrack ?: activeId?.let { id -> getCombinedTracks().find { it.id == id } } ?: run {
             val uri = currentItem?.localConfiguration?.uri ?: return@run null
             val meta = currentItem.mediaMetadata
             Track(
@@ -632,6 +754,123 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // --- Synchronized LRC Lyrics Dialog ---
+    private fun showLyricsDialog() {
+        val currentItem = controller?.currentMediaItem
+        val activeId = currentItem?.mediaId
+        val track = activeId?.let { id -> getCombinedTracks().find { it.id == id } } ?: run {
+            val uri = currentItem?.localConfiguration?.uri ?: return@run null
+            val meta = currentItem.mediaMetadata
+            Track(
+                id = activeId ?: "active",
+                title = meta.title?.toString() ?: "目前曲目",
+                artist = meta.artist?.toString() ?: "",
+                durationMs = controller?.duration?.takeIf { it > 0L } ?: 0L,
+                uri = uri
+            )
+        }
+        if (track == null) {
+            Toast.makeText(this, "尚未播放曲目", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val view = LayoutInflater.from(this).inflate(R.layout.dialog_lyrics, null)
+        val dialog = AlertDialog.Builder(this).setView(view).create()
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+
+        val tvTitle = view.findViewById<TextView>(R.id.tvLyricsTitle)
+        val tvSub = view.findViewById<TextView>(R.id.tvLyricsSub)
+        val scrollView = view.findViewById<ScrollView>(R.id.lyricsScroll)
+        val container = view.findViewById<LinearLayout>(R.id.lyricsContainer)
+        val btnImport = view.findViewById<TextView>(R.id.btnImportLrc)
+        val btnClose = view.findViewById<TextView>(R.id.btnCloseLyrics)
+
+        tvTitle.text = track.title
+        btnClose.setOnClickListener { dialog.dismiss() }
+        btnImport.setOnClickListener {
+            pendingLrcTrackId = track.id
+            dialog.dismiss()
+            openLrcLauncher.launch(arrayOf("text/*", "application/octet-stream", "*/*"))
+        }
+
+        val dp = resources.displayMetrics.density
+        val fgColor = ContextCompat.getColor(this, R.color.fg)
+        val mutedColor = ContextCompat.getColor(this, R.color.fg_muted)
+
+        dialog.setOnDismissListener { activeLyricsDialogUpdater = null }
+        dialog.show()
+        val dm = resources.displayMetrics
+        dialog.window?.setLayout(
+            minOf((dm.widthPixels * 0.92f).toInt(), (560 * dp).toInt()),
+            (dm.heightPixels * 0.78f).toInt().coerceAtLeast((360 * dp).toInt())
+        )
+
+        uiScope.launch {
+            val raw = repo.getSavedLyrics(track.id) ?: kotlinx.coroutines.withContext(Dispatchers.IO) {
+                LyricsParser.extractEmbeddedLyrics(this@MainActivity, track.uri)
+            }
+            if (!dialog.isShowing || isFinishing || isDestroyed) return@launch
+
+            val lines = LyricsParser.parse(raw.orEmpty())
+            container.removeAllViews()
+            if (lines.isEmpty()) {
+                tvSub.text = "尚未偵測到內嵌歌詞"
+                val empty = TextView(this@MainActivity).apply {
+                    text = "此曲目未包含內嵌歌詞\n點擊右上角「載入 .lrc」即可匯入同步歌詞"
+                    gravity = Gravity.CENTER
+                    textSize = 13.5f
+                    setTextColor(mutedColor)
+                    setPadding((16 * dp).toInt(), (48 * dp).toInt(), (16 * dp).toInt(), (48 * dp).toInt())
+                }
+                container.addView(empty)
+                return@launch
+            }
+
+            val isTimed = lines.first().timeMs >= 0L
+            tvSub.text = if (isTimed) "同步 LRC 歌詞 · 點擊任一行即可跳轉" else "純文字歌詞（無時間軸）"
+            val lineViews = mutableListOf<TextView>()
+            lines.forEach { line ->
+                val tv = TextView(this@MainActivity).apply {
+                    text = line.text
+                    gravity = Gravity.CENTER
+                    textSize = 14.5f
+                    setTextColor(mutedColor)
+                    setPadding((12 * dp).toInt(), (9 * dp).toInt(), (12 * dp).toInt(), (9 * dp).toInt())
+                    if (line.timeMs >= 0L) {
+                        setOnClickListener {
+                            controller?.seekTo(line.timeMs)
+                            Toast.makeText(this@MainActivity, "跳轉至 ${formatTime(line.timeMs)}", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+                lineViews.add(tv)
+                container.addView(tv)
+            }
+
+            var lastActiveIdx = -2
+            activeLyricsDialogUpdater = {
+                if (isTimed && dialog.isShowing) {
+                    val pos = controller?.currentPosition ?: 0L
+                    val idx = LyricsParser.activeLineIndex(lines, pos)
+                    if (idx != lastActiveIdx) {
+                        lastActiveIdx = idx
+                        lineViews.forEachIndexed { i, tv ->
+                            val isAct = i == idx
+                            tv.setTextColor(if (isAct) fgColor else mutedColor)
+                            tv.textSize = if (isAct) 17.5f else 14f
+                            tv.setTypeface(null, if (isAct) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+                        }
+                        if (idx in lineViews.indices) {
+                            val targetY = (lineViews[idx].top - scrollView.height / 3).coerceAtLeast(0)
+                            scrollView.smoothScrollTo(0, targetY)
+                        }
+                    }
+                }
+            }
+            activeLyricsDialogUpdater?.invoke()
+        }
+    }
+
     // --- Visualizer Params Dialog (matches all 14 parameters from reference) ---
     private fun showVizParamsDialog() {
         val view = LayoutInflater.from(this).inflate(R.layout.dialog_viz_params, null)
@@ -730,6 +969,34 @@ class MainActivity : AppCompatActivity() {
                 row.addView(sw)
                 container.addView(row)
             }
+
+            addSection("視覺呈現風格")
+            val styleRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, (4 * dp).toInt(), 0, (6 * dp).toInt())
+            }
+            val styleNames = arrayOf("波紋 Radial", "頻譜 Horizon", "軌道 Orbital")
+            styleNames.forEachIndexed { idx, label ->
+                val pill = TextView(this).apply {
+                    text = label
+                    textSize = 11.5f
+                    gravity = Gravity.CENTER
+                    isSelected = p.visualStyle == idx
+                    setPadding((8 * dp).toInt(), (7 * dp).toInt(), (8 * dp).toInt(), (7 * dp).toInt())
+                    setBackgroundResource(R.drawable.bg_pill_selectable)
+                    setTextColor(ContextCompat.getColorStateList(this@MainActivity, R.color.selector_pill_text))
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        marginEnd = if (idx < styleNames.lastIndex) (6 * dp).toInt() else 0
+                    }
+                    setOnClickListener {
+                        p.visualStyle = idx
+                        AudioVisualizerBus.saveParams(this@MainActivity)
+                        rebuildUi()
+                    }
+                }
+                styleRow.addView(pill)
+            }
+            container.addView(styleRow)
 
             addSection("音訊響應參數")
             addSlider("靈敏度 / 增益", 0.3f, 3.0f, 54, p.sensitivity, { String.format("%.2fx", it) }) { p.sensitivity = it }
@@ -1049,12 +1316,85 @@ class MainActivity : AppCompatActivity() {
             bandContainer.addView(row)
         }
 
-        btnToggle.setOnClickListener { AudioEqEngine.setEnabled(this, !AudioEqEngine.enabled); syncDialogUi() }
-        btnReset.setOnClickListener { AudioEqEngine.applyPreset(this, 0); syncDialogUi() }
+        val sbBass = view.findViewById<SeekBar>(R.id.sbBassBoost)
+        val tvBass = view.findViewById<TextView>(R.id.tvBassBoostVal)
+        val sbVirt = view.findViewById<SeekBar>(R.id.sbVirtualizer)
+        val tvVirt = view.findViewById<TextView>(R.id.tvVirtualizerVal)
+        val sbPitch = view.findViewById<SeekBar>(R.id.sbPitch)
+        val tvPitch = view.findViewById<TextView>(R.id.tvPitchVal)
+        val swSkip = view.findViewById<Switch>(R.id.swSkipSilence)
+
+        fun syncDspExtras() {
+            sbBass.progress = AudioEqEngine.bassBoostStrength / 10
+            tvBass.text = "${AudioEqEngine.bassBoostStrength / 10}%"
+            sbVirt.progress = AudioEqEngine.virtualizerStrength / 10
+            tvVirt.text = "${AudioEqEngine.virtualizerStrength / 10}%"
+            sbPitch.progress = ((AudioEqEngine.pitch - 0.5f) * 100f).toInt().coerceIn(0, 150)
+            tvPitch.text = String.format("%.2f×", AudioEqEngine.pitch)
+            swSkip.isChecked = AudioEqEngine.skipSilence
+            updateEqButtonUi()
+        }
+
+        sbBass.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser) {
+                    AudioEqEngine.setBassBoost(this@MainActivity, progress * 10)
+                    tvBass.text = "$progress%"
+                    updateEqButtonUi()
+                }
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
+        sbVirt.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser) {
+                    AudioEqEngine.setVirtualizer(this@MainActivity, progress * 10)
+                    tvVirt.text = "$progress%"
+                    updateEqButtonUi()
+                }
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
+        sbPitch.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser) {
+                    val pVal = 0.5f + progress / 100f
+                    AudioEqEngine.setPitch(this@MainActivity, pVal)
+                    tvPitch.text = String.format("%.2f×", pVal)
+                    controller?.playbackParameters = PlaybackParameters(speeds[speedIndex], pVal)
+                    updateEqButtonUi()
+                }
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
+        swSkip.setOnCheckedChangeListener { _, isChecked ->
+            AudioEqEngine.setSkipSilence(this@MainActivity, isChecked)
+            PlaybackService.setSkipSilence(isChecked)
+            updateEqButtonUi()
+        }
+
+        btnToggle.setOnClickListener { AudioEqEngine.setEnabled(this, !AudioEqEngine.enabled); syncDialogUi(); syncDspExtras() }
+        btnReset.setOnClickListener {
+            AudioEqEngine.resetAll(this)
+            controller?.playbackParameters = PlaybackParameters(speeds[speedIndex], 1.0f)
+            PlaybackService.setSkipSilence(false)
+            syncDialogUi()
+            syncDspExtras()
+        }
         btnDone.setOnClickListener { dialog.dismiss() }
 
         syncDialogUi()
+        syncDspExtras()
         dialog.show()
+        val dm = resources.displayMetrics
+        val dp = dm.density
+        dialog.window?.setLayout(
+            minOf((dm.widthPixels * 0.92f).toInt(), (560 * dp).toInt()),
+            (dm.heightPixels * 0.80f).toInt().coerceAtLeast((380 * dp).toInt())
+        )
     }
 
     private fun updateEqButtonUi() {
@@ -1138,10 +1478,12 @@ class MainActivity : AppCompatActivity() {
         val isCustomPlaylistOrder = currentTab == 2 && activePlaylistId != MusicRepository.FAVORITES_PLAYLIST_ID
         if (!isCustomPlaylistOrder) {
             list = when (sortMode) {
-                1 -> list.sortedBy { it.title.lowercase() }
-                2 -> list.sortedBy { it.artist.lowercase() }
-                3 -> list.sortedByDescending { it.durationMs }
-                4 -> list.sortedByDescending {
+                1 -> list.sortedByDescending { repo.getLastPlayedAt(it.id) }
+                2 -> list.sortedByDescending { repo.getPlayCount(it.id) }
+                3 -> list.sortedBy { it.title.lowercase() }
+                4 -> list.sortedBy { it.artist.lowercase() }
+                5 -> list.sortedByDescending { it.durationMs }
+                6 -> list.sortedByDescending {
                     (if (it.isDolby) 1_000_000 else 0) +
                         (if (it.isLossless) 500_000 else 0) +
                         it.effectiveBitrateKbps()
@@ -1281,6 +1623,7 @@ class MainActivity : AppCompatActivity() {
         val icon = if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play
         binding.btnMiniPlayPause.setImageResource(icon)
         binding.btnFullPlayPause.setImageResource(icon)
+        binding.btnFullPlayPause.animate().scaleX(0.92f).scaleY(0.92f).setDuration(75L).withEndAction { binding.btnFullPlayPause.animate().scaleX(1f).scaleY(1f).setDuration(110L).start() }.start()
     }
 
     private fun updateRepeatUi(mode: Int) {
