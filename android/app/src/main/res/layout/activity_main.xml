@@ -140,7 +140,7 @@
                 android:drawablePadding="6dp"
                 android:gravity="center"
                 android:paddingHorizontal="14dp"
-                android:text="清單 (0)"
+                android:text="清單 (1)"
                 android:textColor="@color/selector_pill_text"
                 android:textSize="13sp"
                 android:textStyle="bold"
@@ -215,37 +215,61 @@
                 app:tint="@color/fg" />
         </LinearLayout>
 
-        <!-- Search Capsule -->
+        <!-- Search & Sort Row -->
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="40dp"
+            android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
-            android:background="@drawable/bg_capsule_surface"
             android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingHorizontal="14dp">
+            android:orientation="horizontal">
 
-            <ImageView
-                android:layout_width="17dp"
-                android:layout_height="17dp"
-                android:contentDescription="Search"
-                android:src="@drawable/ic_search"
-                app:tint="@color/fg_muted" />
-
-            <EditText
-                android:id="@+id/etSearch"
+            <LinearLayout
                 android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_marginStart="8dp"
+                android:layout_height="40dp"
                 android:layout_weight="1"
-                android:background="@android:color/transparent"
-                android:hint="搜尋曲目、演出者、無損或杜比..."
-                android:imeOptions="actionSearch"
-                android:inputType="text"
-                android:singleLine="true"
+                android:background="@drawable/bg_capsule_surface"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="14dp">
+
+                <ImageView
+                    android:layout_width="17dp"
+                    android:layout_height="17dp"
+                    android:contentDescription="Search"
+                    android:src="@drawable/ic_search"
+                    app:tint="@color/fg_muted" />
+
+                <EditText
+                    android:id="@+id/etSearch"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginStart="8dp"
+                    android:layout_weight="1"
+                    android:background="@android:color/transparent"
+                    android:hint="搜尋曲目、演出者、無損或杜比..."
+                    android:imeOptions="actionSearch"
+                    android:inputType="text"
+                    android:singleLine="true"
+                    android:textColor="@color/fg"
+                    android:textColorHint="@color/fg_muted"
+                    android:textSize="13sp" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/btnSort"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:layout_marginStart="8dp"
+                android:background="@drawable/bg_capsule_surface"
+                android:drawablePadding="5dp"
+                android:gravity="center"
+                android:paddingHorizontal="12dp"
+                android:text="最新"
                 android:textColor="@color/fg"
-                android:textColorHint="@color/fg_muted"
-                android:textSize="13sp" />
+                android:textSize="12sp"
+                android:textStyle="bold"
+                app:drawableStartCompat="@drawable/ic_sort"
+                app:drawableTint="@color/fg" />
         </LinearLayout>
 
         <!-- Track List Card -->
@@ -270,8 +294,7 @@
                 android:layout_gravity="center"
                 android:gravity="center"
                 android:padding="24dp"
-                android:text="尚未找到音樂檔案
-點擊右上角匯入本機無損／杜比／MP3 音訊，或重新掃描"
+                android:text="尚未找到音樂檔案\n點擊右上角匯入本機無損／杜比／MP3 音訊，或重新掃描"
                 android:textColor="@color/fg_muted"
                 android:textSize="13sp"
                 android:visibility="gone" />
@@ -402,27 +425,50 @@
                 android:src="@drawable/ic_collapse_down"
                 app:tint="@color/fg" />
 
-            <Space
+            <LinearLayout
                 android:layout_width="0dp"
-                android:layout_height="1dp"
-                android:layout_weight="1" />
-
-            <TextView
-                android:id="@+id/tvFullQualityBadge"
-                android:layout_width="wrap_content"
-                android:layout_height="32dp"
-                android:background="@drawable/bg_pill_selectable"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="8dp"
+                android:layout_weight="1"
                 android:gravity="center"
-                android:paddingHorizontal="14dp"
-                android:text="READY"
-                android:textColor="@color/selector_pill_text"
-                android:textSize="11.5sp"
-                android:textStyle="bold" />
+                android:orientation="vertical">
 
-            <Space
-                android:layout_width="0dp"
-                android:layout_height="1dp"
-                android:layout_weight="1" />
+                <TextView
+                    android:id="@+id/tvFullQualityBadge"
+                    android:layout_width="wrap_content"
+                    android:layout_height="28dp"
+                    android:background="@drawable/bg_pill_selectable"
+                    android:ellipsize="end"
+                    android:gravity="center"
+                    android:maxLines="1"
+                    android:paddingHorizontal="12dp"
+                    android:text="READY"
+                    android:textColor="@color/selector_pill_text"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvFullLiveBitrate"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:text="即時碼率 -- kbps"
+                    android:textColor="@color/fg_muted"
+                    android:textSize="10.5sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <ImageButton
+                android:id="@+id/btnFullMediaInfo"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/bg_icon_circle"
+                android:contentDescription="Media Info"
+                android:padding="9dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_info"
+                app:tint="@color/fg" />
 
             <ImageButton
                 android:id="@+id/btnFullEqTop"
@@ -436,11 +482,11 @@
                 app:tint="@color/selector_pill_text" />
         </LinearLayout>
 
-        <!-- Artwork Stage -->
+        <!-- Artwork / Audio-Reactive Ripple Stage -->
         <FrameLayout
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_marginVertical="22dp"
+            android:layout_marginVertical="18dp"
             android:layout_weight="1"
             android:background="@drawable/bg_artwork_stage"
             android:clipToOutline="true">
@@ -462,9 +508,53 @@
                 android:contentDescription="Album Art"
                 android:scaleType="centerCrop"
                 android:visibility="gone" />
+
+            <com.wusper.music.AudioRippleVisualizerView
+                android:id="@+id/fullRippleVisualizer"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:visibility="gone" />
+
+            <!-- Stage Mode Toggle (Cover <-> Ripple Wave) & Visualizer Params -->
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="top|end"
+                android:layout_margin="12dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageButton
+                    android:id="@+id/btnVizParams"
+                    android:layout_width="34dp"
+                    android:layout_height="34dp"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/bg_icon_circle"
+                    android:contentDescription="波紋參數"
+                    android:padding="7dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_tune"
+                    android:visibility="gone"
+                    app:tint="@color/fg" />
+
+                <TextView
+                    android:id="@+id/btnToggleStageMode"
+                    android:layout_width="wrap_content"
+                    android:layout_height="34dp"
+                    android:background="@drawable/bg_pill_selectable"
+                    android:drawablePadding="5dp"
+                    android:gravity="center"
+                    android:paddingHorizontal="12dp"
+                    android:text="波紋"
+                    android:textColor="@color/selector_pill_text"
+                    android:textSize="11.5sp"
+                    android:textStyle="bold"
+                    app:drawableStartCompat="@drawable/ic_wave"
+                    app:drawableTint="@color/selector_pill_text" />
+            </LinearLayout>
         </FrameLayout>
 
-        <!-- Track Title & Favorite -->
+        <!-- Track Title & Actions -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -474,7 +564,7 @@
             <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="12dp"
+                android:layout_marginEnd="10dp"
                 android:layout_weight="1"
                 android:orientation="vertical">
 
@@ -486,7 +576,7 @@
                     android:maxLines="1"
                     android:text="尚未播放曲目"
                     android:textColor="@color/fg"
-                    android:textSize="21sp"
+                    android:textSize="20sp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -498,28 +588,40 @@
                     android:maxLines="1"
                     android:text="點選曲目或匯入音訊即可開始"
                     android:textColor="@color/fg_muted"
-                    android:textSize="14sp" />
+                    android:textSize="13.5sp" />
             </LinearLayout>
 
             <ImageButton
+                android:id="@+id/btnFullQueue"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/bg_icon_circle"
+                android:contentDescription="播放佇列"
+                android:padding="9dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_queue"
+                app:tint="@color/fg" />
+
+            <ImageButton
                 android:id="@+id/btnFullAddPlaylist"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
-                android:layout_marginEnd="8dp"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginEnd="6dp"
                 android:background="@drawable/bg_icon_circle"
                 android:contentDescription="加入播放清單"
-                android:padding="10dp"
+                android:padding="9dp"
                 android:scaleType="fitCenter"
                 android:src="@drawable/ic_playlist"
                 app:tint="@color/fg" />
 
             <ImageButton
                 android:id="@+id/btnFullFav"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
                 android:background="@drawable/bg_icon_circle"
                 android:contentDescription="加入最愛"
-                android:padding="10dp"
+                android:padding="9dp"
                 android:scaleType="fitCenter"
                 android:src="@drawable/ic_heart"
                 app:tint="@color/fg" />
@@ -530,7 +632,7 @@
             android:id="@+id/fullSeekBar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="18dp"
+            android:layout_marginTop="16dp"
             android:max="1000"
             android:progressDrawable="@drawable/seekbar_track"
             android:splitTrack="false"
@@ -564,7 +666,7 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="18dp"
+            android:layout_marginTop="16dp"
             android:gravity="center"
             android:orientation="horizontal">
 
@@ -642,44 +744,63 @@
                 app:tint="@color/selector_pill_text" />
         </LinearLayout>
 
-        <!-- Full-Screen Bottom Utility Chips (Speed / EQ / Sleep Timer) -->
+        <!-- Full-Screen Bottom Utility Chips (Speed / A-B Loop / EQ / Sleep Timer) -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
+            android:layout_marginTop="16dp"
             android:gravity="center"
             android:orientation="horizontal">
 
             <TextView
                 android:id="@+id/btnFullSpeed"
                 android:layout_width="0dp"
-                android:layout_height="38dp"
-                android:layout_marginEnd="8dp"
-                android:layout_weight="1"
+                android:layout_height="36dp"
+                android:layout_marginEnd="6dp"
+                android:layout_weight="0.85"
                 android:background="@drawable/bg_pill_selectable"
-                android:drawablePadding="5dp"
+                android:drawablePadding="4dp"
                 android:gravity="center"
-                android:paddingHorizontal="10dp"
+                android:paddingHorizontal="8dp"
                 android:text="1×"
                 android:textColor="@color/selector_pill_text"
-                android:textSize="12sp"
+                android:textSize="11.5sp"
                 android:textStyle="bold"
                 app:drawableStartCompat="@drawable/ic_speed"
                 app:drawableTint="@color/selector_pill_text" />
 
             <TextView
+                android:id="@+id/btnFullAbLoop"
+                android:layout_width="0dp"
+                android:layout_height="36dp"
+                android:layout_marginEnd="6dp"
+                android:layout_weight="0.95"
+                android:background="@drawable/bg_pill_selectable"
+                android:drawablePadding="4dp"
+                android:gravity="center"
+                android:paddingHorizontal="8dp"
+                android:text="A-B"
+                android:textColor="@color/selector_pill_text"
+                android:textSize="11.5sp"
+                android:textStyle="bold"
+                app:drawableStartCompat="@drawable/ic_loop_ab"
+                app:drawableTint="@color/selector_pill_text" />
+
+            <TextView
                 android:id="@+id/btnFullEqChip"
                 android:layout_width="0dp"
-                android:layout_height="38dp"
-                android:layout_marginEnd="8dp"
-                android:layout_weight="1.2"
+                android:layout_height="36dp"
+                android:layout_marginEnd="6dp"
+                android:layout_weight="1.15"
                 android:background="@drawable/bg_pill_selectable"
-                android:drawablePadding="5dp"
+                android:drawablePadding="4dp"
+                android:ellipsize="end"
                 android:gravity="center"
-                android:paddingHorizontal="10dp"
+                android:maxLines="1"
+                android:paddingHorizontal="8dp"
                 android:text="EQ 原音"
                 android:textColor="@color/selector_pill_text"
-                android:textSize="12sp"
+                android:textSize="11.5sp"
                 android:textStyle="bold"
                 app:drawableStartCompat="@drawable/ic_eq"
                 app:drawableTint="@color/selector_pill_text" />
@@ -687,15 +808,15 @@
             <TextView
                 android:id="@+id/btnFullTimer"
                 android:layout_width="0dp"
-                android:layout_height="38dp"
-                android:layout_weight="1"
+                android:layout_height="36dp"
+                android:layout_weight="0.85"
                 android:background="@drawable/bg_pill_selectable"
-                android:drawablePadding="5dp"
+                android:drawablePadding="4dp"
                 android:gravity="center"
-                android:paddingHorizontal="10dp"
+                android:paddingHorizontal="8dp"
                 android:text="定時"
                 android:textColor="@color/selector_pill_text"
-                android:textSize="12sp"
+                android:textSize="11.5sp"
                 android:textStyle="bold"
                 app:drawableStartCompat="@drawable/ic_timer"
                 app:drawableTint="@color/selector_pill_text" />

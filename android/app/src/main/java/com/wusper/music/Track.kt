@@ -13,6 +13,11 @@ data class Track(
     val sampleRate: Int = 0,
     val bitrate: Int = 0,
     val bitDepth: Int = 0,
+    val channelCount: Int = 0,
+    val album: String = "",
+    val fileName: String = "",
+    val fileSizeBytes: Long = 0L,
+    val dateAdded: Long = 0L,
     val isLossless: Boolean = false,
     val isDolby: Boolean = false
 ) {
@@ -24,6 +29,14 @@ data class Track(
         else -> format
     }
 
+    fun effectiveBitrateKbps(): Int {
+        if (bitrate > 0) return bitrate / 1000
+        if (fileSizeBytes > 0L && durationMs > 1000L) {
+            return ((fileSizeBytes * 8L) / durationMs).toInt()
+        }
+        return 0
+    }
+
     fun specLine(): String {
         val parts = mutableListOf<String>()
         if (bitDepth > 0) parts.add("${bitDepth}-bit")
@@ -31,8 +44,9 @@ data class Track(
             val khz = sampleRate / 1000.0
             parts.add(if (sampleRate % 1000 == 0) "${sampleRate / 1000} kHz" else String.format("%.1f kHz", khz))
         }
-        if (bitDepth == 0 && bitrate > 0) {
-            parts.add("${bitrate / 1000} kbps")
+        val kbps = effectiveBitrateKbps()
+        if (bitDepth == 0 && kbps > 0) {
+            parts.add("$kbps kbps")
         }
         return parts.joinToString(" · ")
     }

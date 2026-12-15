@@ -1,0 +1,156 @@
+package com.wusper.music
+
+import android.content.Context
+import kotlin.math.sqrt
+
+data class VisualizerParams(
+    // 音訊響應參數
+    var sensitivity: Float = 1.30f,      // 靈敏度 / 增益 1.30x
+    var smoothing: Float = 0.82f,        // 平滑阻尼 0.82
+    var fftSize: Int = 4096,             // FFT 解析度 4096 (256/512/1024/2048/4096)
+    // 三頻段視覺權重
+    var bassWeight: Float = 1.10f,       // 低頻 Bass 1.10x
+    var midWeight: Float = 1.00f,        // 中頻 Mid 1.00x
+    var trebleWeight: Float = 1.10f,     // 高頻 Treble 1.10x
+    // 幾何與動態物理
+    var density: Int = 128,              // 元素密度 128
+    var scale: Float = 1.10f,            // 整體縮放 1.10x
+    var rotationSpeed: Float = 0.05f,    // 旋轉速度 0.05
+    var lineWidth: Float = 2.5f,         // 線條粗細 2.5 px
+    var beatPulseScale: Float = 1.20f,   // 節拍脈衝縮放 1.20
+    // 光效與軌跡氛圍
+    var trail: Float = 0.92f,            // 殘影軌跡 (Trail) 0.92
+    var glow: Float = 0f,                // 發光輝度 (Glow) 0 px
+    var beatShake: Float = 1.00f,        // 節拍鏡頭微震 1.00
+    var showGrid: Boolean = false,       // 建築參考格線 OFF
+    var showPeakCaps: Boolean = true,    // 峰值殘留頂帽 ON
+    var showHud: Boolean = true          // 畫面角落 HUD 資訊 ON
+)
+
+object AudioVisualizerBus {
+    private const val RING_SIZE = 8192
+    private val ringBuffer = FloatArray(RING_SIZE)
+    @Volatile
+    private var writePos = 0
+    @Volatile
+    var lastSampleTimeMs: Long = 0L
+        private set
+    @Volatile
+    var liveRms: Float = 0f
+        private set
+    @Volatile
+    var livePcmSampleRate: Int = 48000
+        private set
+    @Volatile
+    var livePcmChannels: Int = 2
+        private set
+    @Volatile
+    var livePcmBitDepth: Int = 16
+        private set
+
+    val params = VisualizerParams()
+
+    fun pushMonoSamples(samples: FloatArray, count: Int, sampleRate: Int, channels: Int, bitDepth: Int) {
+        if (count <= 0) return
+        livePcmSampleRate = if (sampleRate > 0) sampleRate else 48000
+        livePcmChannels = if (channels > 0) channels else 2
+        livePcmBitDepth = if (bitDepth > 0) bitDepth else 16
+
+        var sumSq = 0.0
+        var wp = writePos
+        for (i in 0 until count) {
+            val s = samples[i].coerceIn(-1f, 1f)
+            ringBuffer[wp] = s
+            wp = (wp + 1) and (RING_SIZE - 1)
+            sumSq += (s * s).toDouble()
+        }
+        writePos = wp
+        liveRms = sqrt(sumSq / count).toFloat()
+        lastSampleTimeMs = System.currentTimeMillis()
+    }
+
+    fun copyLatestSamples(dest: FloatArray, count: Int): Boolean {
+        val n = count.coerceAtMost(RING_SIZE).coerceAtMost(dest.size)
+        val fresh = (System.currentTimeMillis() - lastSampleTimeMs) < 350L
+        if (!fresh) {
+            dest.fill(0f, 0, n)
+            return false
+        }
+        var idx = (writePos - n) and (RING_SIZE - 1)
+        for (i in 0 until n) {
+            dest[i] = ringBuffer[idx]
+            idx = (idx + 1) and (RING_SIZE - 1)
+        }
+        return true
+    }
+
+    fun livePcmBitrateKbps(): Int {
+        if (livePcmSampleRate <= 0) return 0
+        return (livePcmSampleRate.toLong() * livePcmChannels * livePcmBitDepth / 1000L).toInt()
+    }
+
+    fun loadParams(context: Context) {
+        val p = context.getSharedPreferences("wusper_viz_prefs", Context.MODE_PRIVATE)
+        params.sensitivity = p.getFloat("sensitivity", 1.30f)
+        params.smoothing = p.getFloat("smoothing", 0.82f)
+        params.fftSize = p.getInt("fftSize", 4096)
+        params.bassWeight = p.getFloat("bassWeight", 1.10f)
+        params.midWeight = p.getFloat("midWeight", 1.00f)
+        params.trebleWeight = p.getFloat("trebleWeight", 1.10f)
+        params.density = p.getInt("density", 128)
+        params.scale = p.getFloat("scale", 1.10f)
+        params.rotationSpeed = p.getFloat("rotationSpeed", 0.05f)
+        params.lineWidth = p.getFloat("lineWidth", 2.5f)
+        params.beatPulseScale = p.getFloat("beatPulseScale", 1.20f)
+        params.trail = p.getFloat("trail", 0.92f)
+        params.glow = p.getFloat("glow", 0f)
+        params.beatShake = p.getFloat("beatShake", 1.00f)
+        params.showGrid = p.getBoolean("showGrid", false)
+        params.showPeakCaps = p.getBoolean("showPeakCaps", true)
+        params.showHud = p.getBoolean("showHud", true)
+    }
+
+    fun saveParams(context: Context) {
+        context.getSharedPreferences("wusper_viz_prefs", Context.MODE_PRIVATE).edit()
+            .putFloat("sensitivity", params.sensitivity)
+            .putFloat("smoothing", params.smoothing)
+            .putInt("fftSize", params.fftSize)
+            .putFloat("bassWeight", params.bassWeight)
+            .putFloat("midWeight", params.midWeight)
+            .putFloat("trebleWeight", params.trebleWeight)
+            .putInt("density", params.density)
+            .putFloat("scale", params.scale)
+            .putFloat("rotationSpeed", params.rotationSpeed)
+            .putFloat("lineWidth", params.lineWidth)
+            .putFloat("beatPulseScale", params.beatPulseScale)
+            .putFloat("trail", params.trail)
+            .putFloat("glow", params.glow)
+            .putFloat("beatShake", params.beatShake)
+            .putBoolean("showGrid", params.showGrid)
+            .putBoolean("showPeakCaps", params.showPeakCaps)
+            .putBoolean("showHud", params.showHud)
+            .apply()
+    }
+
+    fun resetDefaults(context: Context) {
+        val def = VisualizerParams()
+        params.sensitivity = def.sensitivity
+        params.smoothing = def.smoothing
+        params.fftSize = def.fftSize
+        params.bassWeight = def.bassWeight
+        params.midWeight = def.midWeight
+        params.trebleWeight = def.trebleWeight
+        params.density = def.density
+        params.scale = def.scale
+        params.rotationSpeed = def.rotationSpeed
+        params.lineWidth = def.lineWidth
+        params.beatPulseScale = def.beatPulseScale
+        params.trail = def.trail
+        params.glow = def.glow
+        params.beatShake = def.beatShake
+        params.showGrid = def.showGrid
+        params.showPeakCaps = def.showPeakCaps
+        params.showHud = def.showHud
+        saveParams(context)
+    }
+}

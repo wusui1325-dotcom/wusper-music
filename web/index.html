@@ -7,7 +7,7 @@
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
   <meta name="theme-color" content="#080808" id="metaThemeColor" />
-  <meta name="description" content="Wusper Music — 輕量、零廣告、快速啟動的現代黑白平面流線體音樂播放器，支援無損/杜比、EQ、播放清單與背景播放" />
+  <meta name="description" content="Wusper Music — 輕量、零廣告、快速啟動的現代黑白平面流線體音樂播放器，支援無損/杜比、波紋視覺化、即時碼率、Media Info、EQ、播放清單與平板適配" />
   <title>Wusper Music</title>
   <link rel="icon" type="image/svg+xml" href="/icon.svg" />
   <link rel="manifest" href="/manifest.json" />
@@ -74,7 +74,7 @@
           <button class="nav-pill" data-tab="playlists" role="tab" aria-selected="false">
             <svg class="ico" viewBox="0 0 24 24"><path d="M3 6h14M3 12h14M3 18h8"/><path d="M19 15v6M16 18h6"/></svg>
             <span>播放清單</span>
-            <em class="badge" id="countPlaylists">0</em>
+            <em class="badge" id="countPlaylists">1</em>
           </button>
           <button class="nav-pill" data-tab="queue" role="tab" aria-selected="false">
             <svg class="ico" viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h10"/><path d="M17 14l4 2.5-4 2.5v-5z"/></svg>
@@ -132,7 +132,7 @@
               <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/><path d="M12 3a9 9 0 0 1 9 9"/></svg>
             </div>
             <h2 id="emptyTitle">純粹聆聽，零干擾</h2>
-            <p id="emptyDesc">拖放 FLAC / WAV / ALAC / Dolby (AC3/EC3) / MP3 / M4A / OGG 到此處，自動解析音質與取樣率，支援播放清單、5 段 EQ 與背景播放。</p>
+            <p id="emptyDesc">拖放 FLAC / WAV / ALAC / Dolby (AC3/EC3) / MP3 / M4A / OGG 到此處，自動解析音質與取樣率，支援播放清單、波紋視覺化、5 段 EQ 與平板雙欄模式。</p>
             <div class="empty-actions" id="emptyActions">
               <button class="pill-btn primary" id="btnEmptyImport">
                 <svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
@@ -152,7 +152,7 @@
       <!-- Right / Sticky Now Playing Console -->
       <aside class="player-panel" aria-label="正在播放">
         <div class="player-card">
-          <div class="stage-visual">
+          <div class="stage-visual" id="miniStageTrigger" title="點擊展開全螢幕播放器">
             <canvas id="visualizer" width="480" height="180" aria-hidden="true"></canvas>
             <div class="stage-badges">
               <div class="stage-badge" id="qualityBadge">
@@ -163,6 +163,9 @@
                 <span>48 kHz</span>
               </div>
             </div>
+            <button class="icon-btn sm stage-expand-btn" id="btnExpandFull" title="展開全螢幕播放器 (F)" aria-label="展開全螢幕播放器">
+              <svg class="ico xs" viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
+            </button>
           </div>
 
           <div class="now-meta">
@@ -171,6 +174,9 @@
               <p id="nowArtist">匯入音訊或點選列表開始播放</p>
             </div>
             <div class="now-meta-actions">
+              <button class="icon-btn sm" id="btnNowInfo" title="查看 Media Info (I)" aria-label="Media Info">
+                <svg class="ico xs" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 16v-5M12 8h.01"/></svg>
+              </button>
               <button class="icon-btn sm" id="btnNowAddPl" title="加入播放清單" aria-label="加入播放清單">
                 <svg class="ico xs" viewBox="0 0 24 24"><path d="M3 6h14M3 12h14M3 18h8"/><path d="M19 15v6M16 18h6"/></svg>
               </button>
@@ -208,11 +214,14 @@
             </button>
           </div>
 
-          <!-- Secondary Utilities: Speed, 5-Band EQ, Timer -->
-          <div class="util-row">
+          <!-- Secondary Utilities: Speed, A-B Loop, 5-Band EQ, Timer -->
+          <div class="util-row util-row-4">
             <button class="chip-btn" id="btnSpeed" title="播放倍速">
               <svg class="ico xs" viewBox="0 0 24 24"><path d="M12 14l4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>
               <span id="speedLabel">1.0×</span>
+            </button>
+            <button class="chip-btn" id="btnAbLoop" title="A-B 區間循環">
+              <span id="abLoopLabel">A-B</span>
             </button>
             <button class="chip-btn" id="btnEq" title="開啟 5 段等化器">
               <svg class="ico xs" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>
@@ -234,6 +243,155 @@
         </div>
       </aside>
     </main>
+  </div>
+
+  <!-- Full-Screen Single-Track Player Overlay (Responsive Phone + Tablet Two-Column) -->
+  <div class="full-player-overlay hidden" id="fullPlayerOverlay" role="dialog" aria-modal="true" aria-label="全螢幕播放器">
+    <div class="full-player-inner">
+      <div class="full-top-bar">
+        <button class="icon-btn" id="btnCollapseFull" title="收合全螢幕播放器 (Esc)" aria-label="收合">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+
+        <div class="full-top-center">
+          <span class="stage-badge" id="fullQualityBadge">READY</span>
+          <span class="stage-badge subtle" id="fullLiveBitrate">即時碼率 -- kbps</span>
+        </div>
+
+        <div class="full-top-right">
+          <button class="icon-btn" id="btnFullMediaInfo" title="查看 Media Info" aria-label="Media Info">
+            <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 16v-5M12 8h.01"/></svg>
+          </button>
+          <button class="icon-btn" id="btnFullEqTop" title="5 段等化器" aria-label="等化器">
+            <svg class="ico" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="full-player-body">
+        <!-- Left / Top Stage: Cover Art <-> Audio-Reactive Ripple Visualizer -->
+        <div class="full-stage">
+          <div class="full-art-placeholder" id="fullArtPlaceholder">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/><path d="M12 3a9 9 0 0 1 9 9"/></svg>
+          </div>
+          <img id="fullArtworkImg" class="full-artwork-img hidden" alt="專輯封面" />
+          <canvas id="fullRippleCanvas" class="full-ripple-canvas hidden"></canvas>
+
+          <div class="full-stage-controls">
+            <button class="icon-btn sm hidden" id="btnFullVizParams" title="調整波紋視覺化參數" aria-label="波紋參數">
+              <svg class="ico xs" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M16 4a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM4 12h2M10 12h10M8 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM4 18h8M16 18h4M14 16a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/></svg>
+            </button>
+            <button class="pill-btn sm" id="btnFullStageMode" title="切換封面 / 波紋視覺化 (V)">
+              <svg class="ico xs" id="icoStageMode" viewBox="0 0 24 24"><path d="M2 12h3l2.5-7 3.5 14 3.5-11 2.5 6 2-2h3"/></svg>
+              <span id="stageModeLabel">波紋</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Right / Bottom Controls -->
+        <div class="full-controls-col">
+          <div class="now-meta">
+            <div class="now-titles">
+              <h2 id="fullTitle" class="full-title">尚未播放曲目</h2>
+              <p id="fullArtist" class="full-artist">匯入音訊或點選列表開始播放</p>
+            </div>
+            <div class="now-meta-actions">
+              <button class="icon-btn" id="btnFullAddPl" title="加入播放清單" aria-label="加入播放清單">
+                <svg class="ico" viewBox="0 0 24 24"><path d="M3 6h14M3 12h14M3 18h8"/><path d="M19 15v6M16 18h6"/></svg>
+              </button>
+              <button class="icon-btn" id="btnFullFav" title="加入最愛" aria-label="加入最愛">
+                <svg class="ico" viewBox="0 0 24 24"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="seek-area">
+            <input type="range" id="fullSeekBar" class="capsule-slider" min="0" max="1000" value="0" aria-label="全螢幕播放進度" />
+            <div class="time-row">
+              <span id="fullTimeCurrent">0:00</span>
+              <span id="fullTimeTotal">0:00</span>
+            </div>
+          </div>
+
+          <div class="transport full-transport">
+            <button class="icon-btn" id="btnFullShuffle" title="隨機播放" aria-label="隨機播放">
+              <svg class="ico" viewBox="0 0 24 24"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>
+            </button>
+            <button class="icon-btn lg" id="btnFullPrev" title="上一首" aria-label="上一首">
+              <svg class="ico" viewBox="0 0 24 24"><path d="M6 5v14"/><path d="M18 5l-9 7 9 7V5z" fill="currentColor" stroke="none"/></svg>
+            </button>
+            <button class="play-capsule full-play-capsule" id="btnFullPlay" title="播放 / 暫停" aria-label="播放或暫停">
+              <svg class="ico" id="icoFullPlay" viewBox="0 0 24 24"><path d="M7 4.5l13 7.5-13 7.5v-15z" fill="currentColor" stroke="none"/></svg>
+            </button>
+            <button class="icon-btn lg" id="btnFullNext" title="下一首" aria-label="下一首">
+              <svg class="ico" viewBox="0 0 24 24"><path d="M18 5v14"/><path d="M6 5l9 7-9 7V5z" fill="currentColor" stroke="none"/></svg>
+            </button>
+            <button class="icon-btn" id="btnFullRepeat" title="循環模式" aria-label="循環模式">
+              <svg class="ico" id="icoFullRepeat" viewBox="0 0 24 24"><path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+            </button>
+          </div>
+
+          <div class="util-row util-row-4">
+            <button class="chip-btn" id="btnFullSpeed" title="播放倍速">
+              <svg class="ico xs" viewBox="0 0 24 24"><path d="M12 14l4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>
+              <span id="fullSpeedLabel">1.0×</span>
+            </button>
+            <button class="chip-btn" id="btnFullAbLoop" title="A-B 區間循環">
+              <span id="fullAbLoopLabel">A-B</span>
+            </button>
+            <button class="chip-btn" id="btnFullEqChip" title="開啟 5 段等化器">
+              <svg class="ico xs" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>
+              <span id="fullEqLabel">EQ 原音</span>
+            </button>
+            <button class="chip-btn" id="btnFullTimer" title="睡眠定時">
+              <svg class="ico xs" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/></svg>
+              <span id="fullTimerLabel">定時</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Media Info Modal -->
+  <div class="modal-backdrop hidden" id="mediaInfoModal" role="dialog" aria-modal="true" aria-labelledby="mediaInfoTitle">
+    <div class="modal-card eq-modal-card">
+      <div class="modal-head">
+        <h3 id="mediaInfoTitle">
+          <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 16v-5M12 8h.01"/></svg>
+          <span>Media Info 媒體資訊</span>
+        </h3>
+        <div class="eq-head-actions">
+          <button class="pill-btn sm" id="btnCopyMediaInfo" title="複製全部資訊">
+            <span>複製</span>
+          </button>
+          <button class="icon-btn sm" id="btnCloseMediaInfo" aria-label="關閉">
+            <svg class="ico" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="media-info-list" id="mediaInfoList"></div>
+    </div>
+  </div>
+
+  <!-- Visualizer Params Modal -->
+  <div class="modal-backdrop hidden" id="vizParamsModal" role="dialog" aria-modal="true" aria-labelledby="vizParamsTitle">
+    <div class="modal-card eq-modal-card">
+      <div class="modal-head">
+        <h3 id="vizParamsTitle">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M2 12h3l2.5-7 3.5 14 3.5-11 2.5 6 2-2h3"/></svg>
+          <span>波紋視覺化參數</span>
+        </h3>
+        <button class="icon-btn sm" id="btnCloseVizParams" aria-label="關閉">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="viz-params-scroll" id="vizParamsBody"></div>
+      <div class="modal-actions">
+        <button type="button" class="pill-btn sm" id="btnVizReset">重設預設</button>
+        <button type="button" class="pill-btn sm primary" id="btnVizDone">完成</button>
+      </div>
+    </div>
   </div>
 
   <!-- Playlist Picker / Creator Modal -->
