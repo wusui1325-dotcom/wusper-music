@@ -77,6 +77,7 @@ class MainActivity : AppCompatActivity() {
     private var activeLyricsDialogUpdater: (() -> Unit)? = null
     private var pendingLrcTrackId: String? = null
     private var searchQuery = ""
+    private var qualityFilterMode = 0 // 0=all, 1=lossless/hires, 2=dolby
     private var isUserSeeking = false
     private var isFullPlayerOpen = false
     private var isVisualizerMode = false
@@ -193,6 +194,7 @@ class MainActivity : AppCompatActivity() {
 
         binding.fullRippleVisualizer.isPlayingProvider = { controller?.isPlaying == true }
         binding.fullRippleVisualizer.bitrateTextProvider = { currentBitrateHudText }
+        binding.fullAudioMeter.isPlayingProvider = { controller?.isPlaying == true }
 
         setupBackHandler()
         setupRecycler()
@@ -260,13 +262,15 @@ class MainActivity : AppCompatActivity() {
             updateQualityDisplay()
         }, MoreExecutors.directExecutor())
         progressHandler.post(progressRunnable)
-        if (isFullPlayerOpen && isVisualizerMode) {
-            binding.fullRippleVisualizer.setVisualizerActive(true)
+        if (isFullPlayerOpen) {
+            binding.fullAudioMeter.setMeterActive(true)
+            if (isVisualizerMode) binding.fullRippleVisualizer.setVisualizerActive(true)
         }
     }
 
     override fun onStop() {
         binding.fullRippleVisualizer.setVisualizerActive(false)
+        binding.fullAudioMeter.setMeterActive(false)
         progressHandler.removeCallbacks(progressRunnable)
         controller?.removeListener(playerListener)
         controllerFuture?.let { MediaController.releaseFuture(it) }
@@ -353,7 +357,26 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupControls() {
+        binding.btnStats.setOnClickListener { showLibraryStatsDialog() }
         binding.btnImport.setOnClickListener { openDocumentsLauncher.launch(arrayOf("audio/*")) }
+        binding.btnQualityFilter.setOnClickListener {
+            qualityFilterMode = (qualityFilterMode + 1) % 3
+            val labels = arrayOf("全音質", "無損 / HI-RES", "杜比 DOLBY")
+            binding.btnQualityFilter.text = labels[qualityFilterMode]
+            binding.btnQualityFilter.isSelected = qualityFilterMode != 0
+            refreshDisplayedTracks()
+        }
+        binding.btnShuffleAll.setOnClickListener {
+            val list = getFilteredTracks()
+            if (list.isEmpty()) {
+                Toast.makeText(this, "目前清單沒有可播放的曲目", Toast.LENGTH_SHORT).show()
+            } else {
+                val pick = list.random()
+                playTrack(pick)
+                controller?.shuffleModeEnabled = true
+                Toast.makeText(this, "已隨機播放 (${list.size} 首)", Toast.LENGTH_SHORT).show()
+            }
+        }
         binding.btnScan.setOnClickListener { requestAudioPermissionAndScan() }
         binding.btnTheme.setOnClickListener {
             val next = (repo.getThemeMode() + 1) % 3
@@ -430,10 +453,10 @@ class MainActivity : AppCompatActivity() {
             applyStageModeUi()
         }
         binding.btnVizStyle.setOnClickListener {
-            val next = (AudioVisualizerBus.params.visualStyle + 1) % 3
+            val next = (AudioVisualizerBus.params.visualStyle + 1) % 4
             AudioVisualizerBus.params.visualStyle = next
             AudioVisualizerBus.saveParams(this)
-            val names = arrayOf("波紋 Radial", "地平線頻譜 Horizon", "軌道示波 Orbital")
+            val names = arrayOf("波紋 Radial", "地平線頻譜 Horizon", "軌道示波 Orbital", "雙層示波 Waveform")
             Toast.makeText(this, "視覺風格：${names[next]}", Toast.LENGTH_SHORT).show()
         }
         binding.btnVizParams.setOnClickListener { showVizParamsDialog() }
@@ -474,6 +497,19 @@ class MainActivity : AppCompatActivity() {
             if (c.currentPosition > 3000L) c.seekTo(0L) else c.seekToPreviousMediaItem()
         }
         binding.btnFullNext.setOnClickListener { controller?.seekToNextMediaItem() }
+        binding.btnFullPrev.setOnLongClickListener {
+            val c = controller ?: return@setOnLongClickListener true
+            c.seekTo((c.currentPosition - 10_000L).coerceAtLeast(0L))
+            Toast.makeText(this, "快退 10 秒", Toast.LENGTH_SHORT).show()
+            true
+        }
+        binding.btnFullNext.setOnLongClickListener {
+            val c = controller ?: return@setOnLongClickListener true
+            val dur = c.duration.takeIf { it > 0L } ?: Long.MAX_VALUE
+            c.seekTo((c.currentPosition + 10_000L).coerceAtMost(dur))
+            Toast.makeText(this, "快進 10 秒", Toast.LENGTH_SHORT).show()
+            true
+        }
         binding.btnFullShuffle.setOnClickListener {
             val c = controller ?: return@setOnClickListener
             c.shuffleModeEnabled = !c.shuffleModeEnabled
@@ -494,6 +530,10 @@ class MainActivity : AppCompatActivity() {
             binding.btnFullSpeed.isSelected = spd != 1.0f
         }
         binding.btnFullAbLoop.setOnClickListener { handleAbLoopClick() }
+        binding.btnFullAbLoop.setOnLongClickListener {
+            showBookmarksDialog()
+            true
+        }
         binding.btnFullTimer.setOnClickListener {
             sleepIndex = (sleepIndex + 1) % sleepMinutes.size
             val mins = sleepMinutes[sleepIndex]
@@ -543,6 +583,7 @@ class MainActivity : AppCompatActivity() {
             binding.btnToggleStageMode.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_image, 0, 0, 0)
         } else {
             binding.fullRippleVisualizer.setVisualizerActive(false)
+        binding.fullAudioMeter.setMeterActive(false)
             binding.fullRippleVisualizer.visibility = View.GONE
             binding.btnVizStyle.visibility = View.GONE
             binding.btnVizParams.visibility = View.GONE
@@ -975,7 +1016,7 @@ class MainActivity : AppCompatActivity() {
                 orientation = LinearLayout.HORIZONTAL
                 setPadding(0, (4 * dp).toInt(), 0, (6 * dp).toInt())
             }
-            val styleNames = arrayOf("波紋 Radial", "頻譜 Horizon", "軌道 Orbital")
+            val styleNames = arrayOf("波紋", "頻譜", "軌道", "示波")
             styleNames.forEachIndexed { idx, label ->
                 val pill = TextView(this).apply {
                     text = label
@@ -1101,6 +1142,10 @@ class MainActivity : AppCompatActivity() {
                 renderPlaylistBar()
                 refreshDisplayedTracks()
             }
+            setOnLongClickListener {
+                sharePlaylist("最愛", getCombinedTracks().filter { favoriteIds.contains(it.id) })
+                true
+            }
         }
         binding.playlistPillsContainer.addView(favPill)
 
@@ -1122,6 +1167,11 @@ class MainActivity : AppCompatActivity() {
                     activePlaylistId = pl.id
                     renderPlaylistBar()
                     refreshDisplayedTracks()
+                }
+                setOnLongClickListener {
+                    val combined = getCombinedTracks()
+                    sharePlaylist(pl.name, pl.trackIds.mapNotNull { tid -> combined.find { it.id == tid } })
+                    true
                 }
             }
             binding.playlistPillsContainer.addView(pill)
@@ -1224,6 +1274,7 @@ class MainActivity : AppCompatActivity() {
         binding.fullPlayerOverlay.translationY = binding.root.height.toFloat().coerceAtLeast(600f)
         binding.fullPlayerOverlay.alpha = 0f
         binding.fullPlayerOverlay.animate().translationY(0f).alpha(1f).setDuration(240L).start()
+        binding.fullAudioMeter.setMeterActive(true)
         applyStageModeUi()
         updateNowPlayingFromController()
         updateQualityDisplay()
@@ -1233,6 +1284,7 @@ class MainActivity : AppCompatActivity() {
         if (!isFullPlayerOpen) return
         isFullPlayerOpen = false
         binding.fullRippleVisualizer.setVisualizerActive(false)
+        binding.fullAudioMeter.setMeterActive(false)
         binding.fullPlayerOverlay.animate()
             .translationY(binding.root.height.toFloat().coerceAtLeast(600f))
             .alpha(0f)
@@ -1465,6 +1517,10 @@ class MainActivity : AppCompatActivity() {
             }
             else -> combined
         }
+        when (qualityFilterMode) {
+            1 -> list = list.filter { it.isLossless }
+            2 -> list = list.filter { it.isDolby }
+        }
         if (searchQuery.isNotEmpty()) {
             val q = searchQuery.lowercase()
             list = list.filter {
@@ -1508,6 +1564,11 @@ class MainActivity : AppCompatActivity() {
         binding.tabAll.text = "全部 (${getCombinedTracks().size})"
         binding.tabFavorites.text = "最愛 (${favoriteIds.size})"
         binding.tabPlaylists.text = "清單 (${playlists.size + 1})"
+        val totalMs = filtered.sumOf { it.durationMs.coerceAtLeast(0L) }
+        val totalMins = totalMs / 60_000L
+        val durSummary = if (totalMins >= 60L) "${totalMins / 60L}h ${totalMins % 60L}m" else "${totalMins}m"
+        val losslessCnt = filtered.count { it.isLossless || it.isDolby }
+        binding.tvLibraryStats.text = "${filtered.size} 首 · $durSummary" + if (losslessCnt > 0) " · $losslessCnt 高解析" else ""
     }
 
     private fun toggleFavorite(id: String) {
@@ -1556,6 +1617,7 @@ class MainActivity : AppCompatActivity() {
             binding.tvFullTitle.text = "尚未播放曲目"
             binding.tvFullArtist.text = "點選曲目或匯入音訊即可開始"
             hasLoadedArtwork = false
+            binding.ivMiniThumb.visibility = View.GONE
             applyStageModeUi()
             updateFullFavIcon(null)
             return
@@ -1575,9 +1637,13 @@ class MainActivity : AppCompatActivity() {
                     val bmp = repo.loadAlbumArt(track.uri)
                     if (bmp != null) {
                         binding.ivFullArtwork.setImageBitmap(bmp)
+                        binding.ivMiniThumb.setImageBitmap(bmp)
+                        binding.ivMiniThumb.visibility = View.VISIBLE
                         hasLoadedArtwork = true
                     } else {
                         binding.ivFullArtwork.setImageDrawable(null)
+                        binding.ivMiniThumb.setImageDrawable(null)
+                        binding.ivMiniThumb.visibility = View.GONE
                         hasLoadedArtwork = false
                     }
                     applyStageModeUi()
@@ -1666,6 +1732,274 @@ class MainActivity : AppCompatActivity() {
             val minsLeft = ((rem + 59_999L) / 60_000L).toInt()
             binding.btnFullTimer.text = "${minsLeft}m"
         }
+    }
+
+    // --- Library Statistics & Listening Report Dialog ---
+    private fun showLibraryStatsDialog() {
+        val all = getCombinedTracks()
+        val view = LayoutInflater.from(this).inflate(R.layout.dialog_stats, null)
+        val dialog = AlertDialog.Builder(this).setView(view).create()
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+
+        val tvSub = view.findViewById<TextView>(R.id.tvStatsSubtitle)
+        val container = view.findViewById<LinearLayout>(R.id.statsContainer)
+        val btnClose = view.findViewById<TextView>(R.id.btnCloseStats)
+        btnClose.setOnClickListener { dialog.dismiss() }
+
+        val dp = resources.displayMetrics.density
+        val fgColor = ContextCompat.getColor(this, R.color.fg)
+        val mutedColor = ContextCompat.getColor(this, R.color.fg_muted)
+        val borderColor = ContextCompat.getColor(this, R.color.border)
+
+        val totalMs = all.sumOf { it.durationMs.coerceAtLeast(0L) }
+        val totalBytes = all.sumOf { it.fileSizeBytes.coerceAtLeast(0L) }
+        val totalHours = totalMs / 3_600_000L
+        val remMins = (totalMs % 3_600_000L) / 60_000L
+        val sizeStr = if (totalBytes >= 1024L * 1024L * 1024L) {
+            String.format("%.2f GB", totalBytes / (1024.0 * 1024.0 * 1024.0))
+        } else {
+            String.format("%.1f MB", totalBytes / (1024.0 * 1024.0))
+        }
+        val losslessCnt = all.count { it.isLossless }
+        val dolbyCnt = all.count { it.isDolby }
+        tvSub.text = "${all.size} 首曲目 · ${totalHours}h ${remMins}m · $sizeStr"
+
+        fun addSectionTitle(title: String, first: Boolean = false) {
+            container.addView(TextView(this).apply {
+                text = title
+                textSize = 11f
+                typeface = android.graphics.Typeface.create(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD)
+                setTextColor(fgColor)
+                setPadding((4 * dp).toInt(), if (first) (2 * dp).toInt() else (14 * dp).toInt(), (4 * dp).toInt(), (6 * dp).toInt())
+            })
+        }
+
+        // Overview Card
+        addSectionTitle("OVERVIEW · 曲庫總覽", first = true)
+        val overviewCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundResource(R.drawable.bg_capsule_surface)
+            setPadding((14 * dp).toInt(), (10 * dp).toInt(), (14 * dp).toInt(), (10 * dp).toInt())
+        }
+        val overviewRows = listOf(
+            "總曲目數" to "${all.size} 首（最愛 ${favoriteIds.size} 首 · 清單 ${playlists.size + 1} 個）",
+            "總聆聽時長" to "${totalHours} 小時 ${remMins} 分鐘",
+            "總佔用空間" to sizeStr,
+            "高解析／無損" to "$losslessCnt 首無損 · $dolbyCnt 首杜比"
+        )
+        overviewRows.forEachIndexed { i, (k, v) ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, (4 * dp).toInt(), 0, (4 * dp).toInt())
+            }
+            row.addView(TextView(this).apply { text = k; textSize = 10.5f; setTextColor(mutedColor) })
+            row.addView(TextView(this).apply {
+                text = v; textSize = 12.5f; setTextColor(fgColor)
+                typeface = android.graphics.Typeface.MONOSPACE
+            })
+            overviewCard.addView(row)
+            if (i < overviewRows.lastIndex) {
+                overviewCard.addView(View(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (1 * dp).toInt().coerceAtLeast(1))
+                    setBackgroundColor(borderColor)
+                })
+            }
+        }
+        container.addView(overviewCard)
+
+        // Format Distribution Bar Chart
+        if (all.isNotEmpty()) {
+            addSectionTitle("FORMATS · 音訊格式分佈")
+            val fmtCard = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundResource(R.drawable.bg_capsule_surface)
+                setPadding((14 * dp).toInt(), (10 * dp).toInt(), (14 * dp).toInt(), (10 * dp).toInt())
+            }
+            val groups = all.groupingBy { it.format.ifBlank { "AUDIO" } }.eachCount()
+                .entries.sortedByDescending { it.value }.take(6)
+            val maxCnt = (groups.firstOrNull()?.value ?: 1).coerceAtLeast(1)
+            for ((fmt, cnt) in groups) {
+                val pct = (cnt * 100) / all.size
+                val hdr = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    setPadding(0, (4 * dp).toInt(), 0, (2 * dp).toInt())
+                }
+                hdr.addView(TextView(this).apply {
+                    text = fmt; textSize = 11.5f; setTextColor(fgColor)
+                    typeface = android.graphics.Typeface.create(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD)
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                })
+                hdr.addView(TextView(this).apply {
+                    text = "$cnt 首 ($pct%)"; textSize = 11f; setTextColor(mutedColor)
+                    typeface = android.graphics.Typeface.MONOSPACE
+                })
+                fmtCard.addView(hdr)
+
+                val barBg = android.widget.FrameLayout(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (5 * dp).toInt()).apply {
+                        bottomMargin = (4 * dp).toInt()
+                    }
+                    setBackgroundColor(borderColor)
+                }
+                val fillFrac = (cnt.toFloat() / maxCnt).coerceIn(0.05f, 1f)
+                val barFill = View(this).apply {
+                    setBackgroundColor(fgColor)
+                    layoutParams = android.widget.FrameLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT)
+                }
+                barBg.addView(barFill)
+                barBg.post {
+                    barFill.layoutParams = android.widget.FrameLayout.LayoutParams(
+                        (barBg.width * fillFrac).toInt().coerceAtLeast(6),
+                        LinearLayout.LayoutParams.MATCH_PARENT
+                    )
+                }
+                fmtCard.addView(barBg)
+            }
+            container.addView(fmtCard)
+        }
+
+        // Top Played Tracks Ranking
+        val topPlayed = all.map { it to repo.getPlayCount(it.id) }
+            .filter { it.second > 0 }
+            .sortedByDescending { it.second }
+            .take(10)
+        addSectionTitle("TOP PLAYED · 最常播放排行")
+        val topCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundResource(R.drawable.bg_capsule_surface)
+            setPadding((14 * dp).toInt(), (10 * dp).toInt(), (14 * dp).toInt(), (10 * dp).toInt())
+        }
+        if (topPlayed.isEmpty()) {
+            topCard.addView(TextView(this).apply {
+                text = "開始播放音樂後，這裡會統計您的最常播放排行榜"
+                textSize = 12f
+                setTextColor(mutedColor)
+                setPadding(0, (6 * dp).toInt(), 0, (6 * dp).toInt())
+            })
+        } else {
+            topPlayed.forEachIndexed { idx, (trk, cnt) ->
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(0, (7 * dp).toInt(), 0, (7 * dp).toInt())
+                    setOnClickListener {
+                        dialog.dismiss()
+                        playTrack(trk)
+                    }
+                }
+                row.addView(TextView(this).apply {
+                    text = String.format("%02d", idx + 1)
+                    textSize = 12f
+                    typeface = android.graphics.Typeface.create(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD)
+                    setTextColor(mutedColor)
+                    setPadding(0, 0, (10 * dp).toInt(), 0)
+                })
+                row.addView(TextView(this).apply {
+                    text = trk.title
+                    textSize = 12.5f
+                    setTextColor(fgColor)
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                })
+                row.addView(TextView(this).apply {
+                    text = "${cnt}×"
+                    textSize = 11.5f
+                    typeface = android.graphics.Typeface.MONOSPACE
+                    setTextColor(mutedColor)
+                    setPadding((8 * dp).toInt(), 0, 0, 0)
+                })
+                topCard.addView(row)
+                if (idx < topPlayed.lastIndex) {
+                    topCard.addView(View(this).apply {
+                        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (1 * dp).toInt().coerceAtLeast(1))
+                        setBackgroundColor(borderColor)
+                    })
+                }
+            }
+        }
+        container.addView(topCard)
+
+        dialog.show()
+        val dm = resources.displayMetrics
+        dialog.window?.setLayout(
+            minOf((dm.widthPixels * 0.92f).toInt(), (560 * dp).toInt()),
+            (dm.heightPixels * 0.80f).toInt().coerceAtLeast((380 * dp).toInt())
+        )
+    }
+
+    // --- Track Timestamp Bookmarks ---
+    private fun showBookmarksDialog() {
+        val c = controller ?: return
+        val tid = c.currentMediaItem?.mediaId ?: run {
+            Toast.makeText(this, "尚未播放曲目", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val bms = repo.getBookmarks(tid)
+        val curPos = c.currentPosition.coerceAtLeast(0L)
+        val items = Array(bms.size + 1) { i ->
+            if (i == 0) "＋ 在目前位置新增書籤 (${formatTime(curPos)})"
+            else "${formatTime(bms[i - 1].first)}  ·  ${bms[i - 1].second}"
+        }
+        AlertDialog.Builder(this)
+            .setTitle("曲目時間書籤 (${bms.size})")
+            .setItems(items) { _, which ->
+                if (which == 0) {
+                    val input = EditText(this).apply {
+                        hint = "書籤備註（例如：副歌 / 吉他 Solo）"
+                        setSingleLine(true)
+                        setPadding(44, 28, 44, 28)
+                    }
+                    AlertDialog.Builder(this)
+                        .setTitle("新增書籤 @ ${formatTime(curPos)}")
+                        .setView(input)
+                        .setPositiveButton("儲存") { _, _ ->
+                            val lbl = input.text.toString().trim().ifEmpty { "書籤 #${bms.size + 1}" }
+                            bms.add(curPos to lbl)
+                            repo.saveBookmarks(tid, bms)
+                            Toast.makeText(this, "已儲存書籤：$lbl (${formatTime(curPos)})", Toast.LENGTH_SHORT).show()
+                        }
+                        .setNegativeButton("取消", null)
+                        .show()
+                } else {
+                    val target = bms[which - 1]
+                    c.seekTo(target.first)
+                    Toast.makeText(this, "跳轉至 ${formatTime(target.first)} (${target.second})", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNeutralButton(if (bms.isNotEmpty()) "清空書籤" else null) { _, _ ->
+                repo.saveBookmarks(tid, emptyList())
+                Toast.makeText(this, "已清空本曲書籤", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("關閉", null)
+            .show()
+    }
+
+    // --- Export / Share Playlist Tracklist ---
+    private fun sharePlaylist(name: String, tracks: List<Track>) {
+        if (tracks.isEmpty()) {
+            Toast.makeText(this, "「$name」清單目前為空", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val text = buildString {
+            append("#EXTM3U
+# Wusper Music Playlist: $name (${tracks.size} 首)
+
+")
+            tracks.forEachIndexed { i, t ->
+                val sec = (t.durationMs / 1000L).coerceAtLeast(0L)
+                append("#EXTINF:$sec,${t.artist} - ${t.title}
+")
+                append("${i + 1}. ${t.title} — ${t.artist} [${t.qualityBadge()}]
+")
+            }
+        }
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "Wusper Music 清單：$name")
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+        startActivity(Intent.createChooser(intent, "分享或匯出「$name」清單"))
     }
 
     private fun formatTime(ms: Long): String {

@@ -334,7 +334,68 @@ class AudioRippleVisualizerView @JvmOverloads constructor(
                 when {
                     fCenter < 250f -> { bSum += smoothBins[i]; bCnt++ }
                     fCenter < 2500f -> { mSum += smoothBins[i]; mCnt++ }
-                    else -> { tSum += smoothBins[i]; tCnt++ }
+                    3 -> {
+                    // Style 3: WAVEFORM — Dual-Layer Precision Time-Domain Oscilloscope + Bass Energy Envelope
+                    val padX = w * 0.06f
+                    val usableW = (w - padX * 2f).coerceAtLeast(40f)
+                    val pts = densityCount.coerceIn(64, 256)
+                    val ampMain = h * 0.28f * p.scale * p.sensitivity.coerceIn(0.4f, 2.2f) * pulseMult
+
+                    // Subtle center baseline
+                    strokePaint.strokeWidth = 1f * dp
+                    strokePaint.color = Color.argb(45, Color.red(fgColor), Color.green(fgColor), Color.blue(fgColor))
+                    tc.drawLine(padX, cy, w - padX, cy, strokePaint)
+
+                    // Background harmonic FFT envelope wave
+                    outerWavePath.reset()
+                    for (i in 0 until pts) {
+                        val x = padX + (i.toFloat() / (pts - 1)) * usableW
+                        val mag = smoothBins[i % densityCount]
+                        val y = cy - mag * h * 0.22f * p.scale
+                        if (i == 0) outerWavePath.moveTo(x, y) else outerWavePath.lineTo(x, y)
+                    }
+                    strokePaint.strokeWidth = max(1f, strokePx * 0.52f)
+                    strokePaint.color = Color.argb(105, Color.red(fgColor), Color.green(fgColor), Color.blue(fgColor))
+                    tc.drawPath(outerWavePath, strokePaint)
+
+                    // Mirror lower FFT envelope wave
+                    innerWavePath.reset()
+                    for (i in 0 until pts) {
+                        val x = padX + (i.toFloat() / (pts - 1)) * usableW
+                        val mag = smoothBins[i % densityCount]
+                        val y = cy + mag * h * 0.22f * p.scale
+                        if (i == 0) innerWavePath.moveTo(x, y) else innerWavePath.lineTo(x, y)
+                    }
+                    tc.drawPath(innerWavePath, strokePaint)
+
+                    // Primary crisp raw PCM oscilloscope curve
+                    oscPath.reset()
+                    for (i in 0 until pts) {
+                        val x = padX + (i.toFloat() / (pts - 1)) * usableW
+                        val sVal = if (hasAudio) sampleBuf[(i * fftN) / pts] else 0f
+                        val y = cy + sVal * ampMain
+                        if (i == 0) oscPath.moveTo(x, y) else oscPath.lineTo(x, y)
+                    }
+                    strokePaint.strokeWidth = max(1.4f * dp, strokePx * 0.95f)
+                    strokePaint.color = Color.argb(if (hasAudio) 245 else 90, Color.red(fgColor), Color.green(fgColor), Color.blue(fgColor))
+                    tc.drawPath(oscPath, strokePaint)
+
+                    if (p.showPeakCaps && hasAudio) {
+                        val step = max(1, pts / 32)
+                        var i = 0
+                        while (i < pts) {
+                            val x = padX + (i.toFloat() / (pts - 1)) * usableW
+                            val yOff = peakCaps[i % densityCount] * h * 0.22f * p.scale + 5f * dp
+                            fillPaint.color = Color.argb(210, Color.red(fgColor), Color.green(fgColor), Color.blue(fgColor))
+                            val r = max(1.2f * dp, strokePx * 0.38f)
+                            tc.drawCircle(x, cy - yOff, r, fillPaint)
+                            tc.drawCircle(x, cy + yOff, r, fillPaint)
+                            i += step
+                        }
+                    }
+                }
+
+                else -> { tSum += smoothBins[i]; tCnt++ }
                 }
 
                 if (smoothBins[i] >= peakCaps[i]) {
@@ -638,7 +699,7 @@ class AudioRippleVisualizerView @JvmOverloads constructor(
             val pad = 14f * dp
             val lineH = 14f * dp
 
-            val styleTag = when (p.visualStyle) { 1 -> "HORIZON"; 2 -> "ORBITAL"; else -> "RADIAL" }
+            val styleTag = when (p.visualStyle) { 1 -> "HORIZON"; 2 -> "ORBITAL"; 3 -> "WAVEFORM"; else -> "RADIAL" }
             val liveTag = if (hasAudio) "$styleTag · LIVE" else if (playing) "$styleTag · SYNC" else "$styleTag · PAUSED"
             canvas.drawText("FFT ${p.fftSize} · ${fpsSmooth.toInt()} FPS · $liveTag", pad, pad + lineH, hudPaint)
 

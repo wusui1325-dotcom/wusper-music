@@ -182,7 +182,7 @@ object AudioVisualizerBus {
         params.showGrid = p.getBoolean("showGrid", false)
         params.showPeakCaps = p.getBoolean("showPeakCaps", true)
         params.showHud = p.getBoolean("showHud", true)
-        params.visualStyle = p.getInt("visualStyle", 0).coerceIn(0, 2)
+        params.visualStyle = p.getInt("visualStyle", 0).coerceIn(0, 3)
     }
 
     fun saveParams(context: Context) {

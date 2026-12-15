@@ -1,14 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
-<selector xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:state_selected="true">
-        <shape android:shape="oval">
-            <solid android:color="@color/accent" />
-        </shape>
-    </item>
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="@color/border_strong">
     <item>
-        <shape android:shape="oval">
-            <solid android:color="@color/surface_2" />
-            <stroke android:width="1dp" android:color="@color/border" />
-        </shape>
+        <selector>
+            <item android:state_selected="true">
+                <shape android:shape="oval">
+                    <solid android:color="@color/accent" />
+                </shape>
+            </item>
+            <item>
+                <shape android:shape="oval">
+                    <solid android:color="@color/surface_2" />
+                    <stroke android:width="1dp" android:color="@color/border" />
+                </shape>
+            </item>
+        </selector>
     </item>
-</selector>
+</ripple>

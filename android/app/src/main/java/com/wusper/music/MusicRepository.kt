@@ -1042,4 +1042,28 @@ class MusicRepository(private val context: Context) {
             .putString(trackId, raw)
             .apply()
     }
+
+    fun getBookmarks(trackId: String): MutableList<Pair<Long, String>> {
+        val raw = prefs.getString("bm_$trackId", "[]") ?: "[]"
+        val out = mutableListOf<Pair<Long, String>>()
+        try {
+            val arr = JSONArray(raw)
+            for (i in 0 until arr.length()) {
+                val obj = arr.getJSONObject(i)
+                out.add(obj.optLong("t", 0L) to obj.optString("l", "書籤"))
+            }
+        } catch (_: Exception) {}
+        return out
+    }
+
+    fun saveBookmarks(trackId: String, items: List<Pair<Long, String>>) {
+        val arr = JSONArray()
+        for ((t, l) in items.sortedBy { it.first }) {
+            val o = JSONObject()
+            o.put("t", t)
+            o.put("l", l)
+            arr.put(o)
+        }
+        prefs.edit().putString("bm_$trackId", arr.toString()).apply()
+    }
 }

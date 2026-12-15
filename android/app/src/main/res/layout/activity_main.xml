@@ -57,6 +57,18 @@
             </LinearLayout>
 
             <ImageButton
+                android:id="@+id/btnStats"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/bg_icon_circle"
+                android:contentDescription="曲庫統計"
+                android:padding="8dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_stats"
+                app:tint="@color/fg" />
+
+            <ImageButton
                 android:id="@+id/btnImport"
                 android:layout_width="36dp"
                 android:layout_height="36dp"
@@ -272,6 +284,56 @@
                 app:drawableTint="@color/fg" />
         </LinearLayout>
 
+        <!-- Library Telemetry, Quality Filter & Quick Shuffle -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/tvLibraryStats"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:fontFamily="monospace"
+                android:maxLines="1"
+                android:paddingStart="4dp"
+                android:text="0 首 · 0m"
+                android:textColor="@color/fg_muted"
+                android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/btnQualityFilter"
+                android:layout_width="wrap_content"
+                android:layout_height="28dp"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/bg_pill_selectable"
+                android:gravity="center"
+                android:paddingHorizontal="10dp"
+                android:text="全音質"
+                android:textColor="@color/selector_pill_text"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btnShuffleAll"
+                android:layout_width="wrap_content"
+                android:layout_height="28dp"
+                android:background="@drawable/bg_pill_primary"
+                android:drawablePadding="4dp"
+                android:gravity="center"
+                android:paddingHorizontal="11dp"
+                android:text="隨機"
+                android:textColor="@color/accent_fg"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                app:drawableStartCompat="@drawable/ic_shuffle"
+                app:drawableTint="@color/accent_fg" />
+        </LinearLayout>
+
         <!-- Track List Card -->
         <FrameLayout
             android:layout_width="match_parent"
@@ -327,6 +389,17 @@
                 android:layout_height="wrap_content"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
+
+                <ImageView
+                    android:id="@+id/ivMiniThumb"
+                    android:layout_width="38dp"
+                    android:layout_height="38dp"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/bg_thumb_rounded"
+                    android:clipToOutline="true"
+                    android:contentDescription="Mini Cover"
+                    android:scaleType="centerCrop"
+                    android:visibility="gone" />
 
                 <ImageButton
                     android:id="@+id/btnExpandFull"
@@ -690,6 +763,13 @@
                 android:textColor="@color/fg_muted"
                 android:textSize="12sp" />
         </LinearLayout>
+
+        <!-- Real-Time RMS / Peak Audio Level Meter -->
+        <com.wusper.music.LiveAudioMeterView
+            android:id="@+id/fullAudioMeter"
+            android:layout_width="match_parent"
+            android:layout_height="4dp"
+            android:layout_marginTop="10dp" />
 
         <!-- Full Transport Controls -->
         <LinearLayout
