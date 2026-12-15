@@ -2,7 +2,7 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
-    android:layout_height="wrap_content"
+    android:layout_height="match_parent"
     android:background="@drawable/bg_card"
     android:orientation="vertical"
     android:padding="18dp">
@@ -20,50 +20,84 @@
             android:src="@drawable/ic_info"
             app:tint="@color/fg" />
 
-        <TextView
+        <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
+            android:layout_marginStart="10dp"
             android:layout_weight="1"
-            android:text="Media Info 媒體資訊"
-            android:textColor="@color/fg"
-            android:textSize="15sp"
-            android:textStyle="bold" />
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Media Info 專業媒體資訊"
+                android:textColor="@color/fg"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvMediaInfoSummary"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:ellipsize="end"
+                android:fontFamily="monospace"
+                android:maxLines="1"
+                android:text="解析中..."
+                android:textColor="@color/fg_muted"
+                android:textSize="11sp" />
+        </LinearLayout>
 
         <ImageButton
             android:id="@+id/btnCopyMediaInfo"
-            android:layout_width="34dp"
-            android:layout_height="34dp"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
             android:background="@drawable/bg_icon_circle"
             android:contentDescription="複製資訊"
-            android:padding="7dp"
+            android:padding="8dp"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_copy"
             app:tint="@color/fg" />
     </LinearLayout>
 
     <ScrollView
+        android:id="@+id/mediaInfoScroll"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="14dp"
+        android:layout_height="0dp"
+        android:layout_marginTop="12dp"
+        android:layout_weight="1"
+        android:clipToPadding="false"
         android:fadeScrollbars="false"
-        android:maxHeight="380dp">
+        android:overScrollMode="ifContentScrolls"
+        android:scrollbars="vertical">
 
         <LinearLayout
             android:id="@+id/mediaInfoRows"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="@drawable/bg_capsule_surface"
             android:orientation="vertical"
-            android:padding="14dp" />
+            android:paddingBottom="8dp" />
     </ScrollView>
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="16dp"
-        android:gravity="end"
+        android:layout_marginTop="12dp"
+        android:gravity="end|center_vertical"
         android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/btnCopyMediaInfoText"
+            android:layout_width="wrap_content"
+            android:layout_height="36dp"
+            android:layout_marginEnd="8dp"
+            android:background="@drawable/bg_capsule_surface"
+            android:gravity="center"
+            android:paddingHorizontal="14dp"
+            android:text="複製完整報告"
+            android:textColor="@color/fg"
+            android:textSize="12sp"
+            android:textStyle="bold" />
 
         <TextView
             android:id="@+id/btnCloseMediaInfo"

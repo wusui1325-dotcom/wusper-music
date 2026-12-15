@@ -507,73 +507,128 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    // --- Media Info Dialog ---
+    // --- Media Info Dialog (Pro-Grade Multi-Section Inspector) ---
     private fun showMediaInfoDialog() {
-        val activeId = controller?.currentMediaItem?.mediaId
-        val track = activeId?.let { id -> getCombinedTracks().find { it.id == id } }
+        val currentItem = controller?.currentMediaItem
+        val activeId = currentItem?.mediaId
+        val track = activeId?.let { id -> getCombinedTracks().find { it.id == id } } ?: run {
+            val uri = currentItem?.localConfiguration?.uri ?: return@run null
+            val meta = currentItem.mediaMetadata
+            Track(
+                id = activeId ?: "active",
+                title = meta.title?.toString()?.takeIf { it.isNotBlank() } ?: "目前曲目",
+                artist = meta.artist?.toString()?.takeIf { it.isNotBlank() } ?: "未知演出者",
+                durationMs = controller?.duration?.takeIf { it > 0L } ?: 0L,
+                uri = uri
+            )
+        }
         if (track == null) {
             Toast.makeText(this, "尚未播放曲目", Toast.LENGTH_SHORT).show()
             return
         }
+
         val view = LayoutInflater.from(this).inflate(R.layout.dialog_media_info, null)
         val dialog = AlertDialog.Builder(this).setView(view).create()
         dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
 
+        val tvSummary = view.findViewById<TextView>(R.id.tvMediaInfoSummary)
         val rowsContainer = view.findViewById<LinearLayout>(R.id.mediaInfoRows)
-        val btnCopy = view.findViewById<ImageButton>(R.id.btnCopyMediaInfo)
+        val btnCopyIcon = view.findViewById<ImageButton>(R.id.btnCopyMediaInfo)
+        val btnCopyText = view.findViewById<TextView>(R.id.btnCopyMediaInfoText)
         val btnClose = view.findViewById<TextView>(R.id.btnCloseMediaInfo)
         btnClose.setOnClickListener { dialog.dismiss() }
 
+        val dp = resources.displayMetrics.density
         val loadingTv = TextView(this).apply {
-            text = "正在解析音訊媒體資訊..."
+            text = "正在深度解析容器標頭、編碼規格與解碼管線..."
             setTextColor(ContextCompat.getColor(this@MainActivity, R.color.fg_muted))
-            textSize = 13f
+            textSize = 12.5f
+            setPadding((10 * dp).toInt(), (16 * dp).toInt(), (10 * dp).toInt(), (16 * dp).toInt())
         }
         rowsContainer.addView(loadingTv)
+
         dialog.show()
+        // Explicitly clamp dialog window dimensions so ScrollView scrolls smoothly on phones & tablets
+        val dm = resources.displayMetrics
+        val targetW = minOf((dm.widthPixels * 0.92f).toInt(), (580 * dp).toInt())
+        val targetH = (dm.heightPixels * 0.82f).toInt().coerceAtLeast((360 * dp).toInt())
+        dialog.window?.setLayout(targetW, targetH)
 
         uiScope.launch {
             val detail = repo.extractDetailedMediaInfo(track, PlaybackService.currentLiveSpec)
+            if (!dialog.isShowing || isFinishing || isDestroyed) return@launch
+
+            tvSummary.text = detail.summaryBadge.ifBlank { "AUDIO STREAM" }
             rowsContainer.removeAllViews()
+
             val fgColor = ContextCompat.getColor(this@MainActivity, R.color.fg)
             val mutedColor = ContextCompat.getColor(this@MainActivity, R.color.fg_muted)
             val borderColor = ContextCompat.getColor(this@MainActivity, R.color.border)
-            val dp = resources.displayMetrics.density
 
-            detail.rows.forEachIndexed { idx, (label, value) ->
-                val row = LinearLayout(this@MainActivity).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setPadding(0, (6 * dp).toInt(), 0, (6 * dp).toInt())
-                }
-                val tvLabel = TextView(this@MainActivity).apply {
-                    text = label
+            detail.sections.forEachIndexed { secIdx, section ->
+                val secHeader = TextView(this@MainActivity).apply {
+                    text = section.title
                     textSize = 11f
-                    setTextColor(mutedColor)
-                }
-                val tvVal = TextView(this@MainActivity).apply {
-                    text = value
-                    textSize = 13.5f
+                    typeface = android.graphics.Typeface.create(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD)
                     setTextColor(fgColor)
-                    setTextIsSelectable(true)
+                    setPadding(
+                        (4 * dp).toInt(),
+                        if (secIdx == 0) (2 * dp).toInt() else (14 * dp).toInt(),
+                        (4 * dp).toInt(),
+                        (6 * dp).toInt()
+                    )
                 }
-                row.addView(tvLabel)
-                row.addView(tvVal)
-                rowsContainer.addView(row)
+                rowsContainer.addView(secHeader)
 
-                if (idx < detail.rows.lastIndex) {
-                    val div = View(this@MainActivity).apply {
-                        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (1 * dp).toInt().coerceAtLeast(1))
-                        setBackgroundColor(borderColor)
+                val card = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setBackgroundResource(R.drawable.bg_capsule_surface)
+                    setPadding((12 * dp).toInt(), (8 * dp).toInt(), (12 * dp).toInt(), (8 * dp).toInt())
+                }
+
+                section.rows.forEachIndexed { idx, (label, value) ->
+                    val row = LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(0, (5 * dp).toInt(), 0, (5 * dp).toInt())
                     }
-                    rowsContainer.addView(div)
+                    val tvLabel = TextView(this@MainActivity).apply {
+                        text = label
+                        textSize = 10.5f
+                        setTextColor(mutedColor)
+                    }
+                    val tvVal = TextView(this@MainActivity).apply {
+                        text = value
+                        textSize = 12.5f
+                        typeface = android.graphics.Typeface.MONOSPACE
+                        setTextColor(fgColor)
+                        setTextIsSelectable(true)
+                        setPadding(0, (1 * dp).toInt(), 0, 0)
+                    }
+                    row.addView(tvLabel)
+                    row.addView(tvVal)
+                    card.addView(row)
+
+                    if (idx < section.rows.lastIndex) {
+                        val div = View(this@MainActivity).apply {
+                            layoutParams = LinearLayout.LayoutParams(
+                                LinearLayout.LayoutParams.MATCH_PARENT,
+                                (1 * dp).toInt().coerceAtLeast(1)
+                            )
+                            setBackgroundColor(borderColor)
+                        }
+                        card.addView(div)
+                    }
                 }
+                rowsContainer.addView(card)
             }
 
-            btnCopy.setOnClickListener {
+            val doCopy = View.OnClickListener {
                 val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                cm.setPrimaryClip(ClipData.newPlainText("Media Info", detail.copyText))
-                Toast.makeText(this@MainActivity, "已複製 Media Info", Toast.LENGTH_SHORT).show()
+                cm.setPrimaryClip(ClipData.newPlainText("Wusper Media Info", detail.copyText))
+                Toast.makeText(this@MainActivity, "已複製完整 Media Info 報告", Toast.LENGTH_SHORT).show()
             }
+            btnCopyIcon.setOnClickListener(doCopy)
+            btnCopyText.setOnClickListener(doCopy)
         }
     }
 

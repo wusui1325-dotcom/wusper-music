@@ -7,7 +7,6 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.PorterDuff
 import android.graphics.Typeface
 import android.os.SystemClock
 import android.util.AttributeSet
@@ -17,9 +16,12 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.ln
+import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.random.Random
 
 class AudioRippleVisualizerView @JvmOverloads constructor(
@@ -34,6 +36,7 @@ class AudioRippleVisualizerView @JvmOverloads constructor(
     private var active = false
     private var trailBitmap: Bitmap? = null
     private var trailCanvas: Canvas? = null
+    private var lastBgColor: Int = 0
 
     private var fftBufReal = FloatArray(4096)
     private var fftBufImag = FloatArray(4096)
@@ -41,19 +44,25 @@ class AudioRippleVisualizerView @JvmOverloads constructor(
     private var hannWindow = FloatArray(4096)
     private var lastFftSize = 0
 
-    private var smoothBins = FloatArray(256)
-    private var peakCaps = FloatArray(256)
-    private var peakHoldTimer = FloatArray(256)
+    private var smoothBins = FloatArray(128)
+    private var peakCaps = FloatArray(128)
+    private var peakHoldTimer = FloatArray(128)
 
     private var rotationAngle = 0f
     private var beatEnergy = 0f
     private var prevBass = 0f
-    private var bassAvg = 0.12f
+    private var bassAvg = 0.08f
+    private var lastBeatSpawnMs = 0L
     private var lastFrameMs = SystemClock.uptimeMillis()
     private var fpsSmooth = 60f
     private var lastGlowVal = -1f
 
-    private data class RippleRing(var radius: Float, var alpha: Float, var speed: Float, var stroke: Float)
+    private data class RippleRing(
+        var radius: Float,
+        var alpha: Float,
+        var speed: Float,
+        var stroke: Float
+    )
     private val ripples = ArrayList<RippleRing>(16)
 
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -73,7 +82,9 @@ class AudioRippleVisualizerView @JvmOverloads constructor(
         textSize = 24f
     }
     private val fadePaint = Paint()
-    private val wavePath = Path()
+    private val outerWavePath = Path()
+    private val innerWavePath = Path()
+    private val oscPath = Path()
 
     private val tickRunnable = object : Runnable {
         override fun run() {
@@ -115,6 +126,9 @@ class AudioRippleVisualizerView @JvmOverloads constructor(
         if (w > 0 && h > 0) {
             trailBitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             trailCanvas = Canvas(trailBitmap!!)
+            val bgColor = ContextCompat.getColor(context, R.color.surface_2)
+            lastBgColor = bgColor
+            trailCanvas?.drawColor(bgColor)
         } else {
             trailBitmap = null
             trailCanvas = null
@@ -137,7 +151,6 @@ class AudioRippleVisualizerView @JvmOverloads constructor(
     }
 
     private fun computeRadix2Fft(real: FloatArray, imag: FloatArray, n: Int) {
-        // Bit-reversal permutation
         var j = 0
         for (i in 1 until n) {
             var bit = n shr 1
@@ -180,6 +193,43 @@ class AudioRippleVisualizerView @JvmOverloads constructor(
         }
     }
 
+    private fun buildSmoothClosedWavePath(
+        path: Path,
+        cx: Float,
+        cy: Float,
+        count: Int,
+        radiusForIndex: (Int) -> Float
+    ) {
+        path.reset()
+        if (count < 3) return
+        val step = (2.0 * PI / count).toFloat()
+
+        fun px(idx: Int): Float {
+            val k = ((idx % count) + count) % count
+            val ang = rotationAngle + k * step
+            return cx + cos(ang) * radiusForIndex(k)
+        }
+        fun py(idx: Int): Float {
+            val k = ((idx % count) + count) % count
+            val ang = rotationAngle + k * step
+            return cy + sin(ang) * radiusForIndex(k)
+        }
+
+        val xLast = px(count - 1)
+        val yLast = py(count - 1)
+        val x0 = px(0)
+        val y0 = py(0)
+        path.moveTo((xLast + x0) * 0.5f, (yLast + y0) * 0.5f)
+        for (i in 0 until count) {
+            val xCur = px(i)
+            val yCur = py(i)
+            val xNext = px(i + 1)
+            val yNext = py(i + 1)
+            path.quadTo(xCur, yCur, (xCur + xNext) * 0.5f, (yCur + yNext) * 0.5f)
+        }
+        path.close()
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val w = width.toFloat()
@@ -198,6 +248,11 @@ class AudioRippleVisualizerView @JvmOverloads constructor(
         val bgColor = ContextCompat.getColor(context, R.color.surface_2)
         val dp = resources.displayMetrics.density
 
+        if (lastBgColor != bgColor && trailCanvas != null) {
+            lastBgColor = bgColor
+            trailCanvas?.drawColor(bgColor)
+        }
+
         ensureFftBuffers(p.fftSize)
         val fftN = lastFftSize
         val densityCount = p.density.coerceIn(24, 256)
@@ -209,62 +264,85 @@ class AudioRippleVisualizerView @JvmOverloads constructor(
 
         val playing = isPlayingProvider()
         val hasAudio = playing && AudioVisualizerBus.copyLatestSamples(sampleBuf, fftN)
+        val smooth = p.smoothing.coerceIn(0f, 0.96f)
 
         var bassEnergy = 0f
         var midEnergy = 0f
         var trebleEnergy = 0f
 
         if (hasAudio) {
+            // Apply Hann window to genuine contiguous PCM samples
             for (i in 0 until fftN) {
                 fftBufReal[i] = sampleBuf[i] * hannWindow[i]
                 fftBufImag[i] = 0f
             }
             computeRadix2Fft(fftBufReal, fftBufImag, fftN)
 
+            val sr = AudioVisualizerBus.livePcmSampleRate.coerceAtLeast(8000).toFloat()
             val halfN = fftN / 2
             val invN = 2.0f / fftN
-            val smooth = p.smoothing.coerceIn(0f, 0.97f)
             val gain = p.sensitivity.coerceIn(0.2f, 4.0f)
+
+            val minFreq = 24f
+            val maxFreq = min(16000f, sr * 0.46f)
+            val freqRatio = (maxFreq / minFreq).toDouble()
 
             var bSum = 0f; var bCnt = 0
             var mSum = 0f; var mCnt = 0
             var tSum = 0f; var tCnt = 0
 
+            // True logarithmic frequency mapping + dBFS perceptual scaling (no fake curves)
+            val minDb = -76f
+            val maxDb = -14f
+            val dbSpan = maxDb - minDb
+
             for (i in 0 until densityCount) {
-                // Logarithmic frequency mapping from 20Hz..16kHz
-                val frac0 = i.toFloat() / densityCount
-                val frac1 = (i + 1f) / densityCount
-                val binStart = max(1, (Math.pow(halfN.toDouble(), frac0.toDouble())).toInt())
-                val binEnd = max(binStart + 1, min(halfN - 1, (Math.pow(halfN.toDouble(), frac1.toDouble())).toInt()))
-                var magSum = 0f
+                val frac0 = i.toDouble() / densityCount
+                val frac1 = (i + 1.0) / densityCount
+                val f0 = (minFreq * freqRatio.pow(frac0)).toFloat()
+                val f1 = (minFreq * freqRatio.pow(frac1)).toFloat()
+                val fCenter = sqrt(f0 * f1)
+
+                val binStart = ((f0 * fftN) / sr).toInt().coerceIn(1, halfN - 1)
+                val binEnd = ((f1 * fftN) / sr).toInt().coerceIn(binStart, halfN - 1)
+
+                var sumSq = 0f
+                var maxMag = 0f
+                val span = (binEnd - binStart + 1).coerceAtLeast(1)
                 for (b in binStart..binEnd) {
                     val mag = hypot(fftBufReal[b].toDouble(), fftBufImag[b].toDouble()).toFloat() * invN
-                    magSum += mag
+                    sumSq += mag * mag
+                    if (mag > maxMag) maxMag = mag
                 }
-                val avgMag = magSum / (binEnd - binStart + 1)
-                val dbScaled = (ln(1f + avgMag * 28f) / 3.2f).coerceIn(0f, 1.8f)
+                val rmsMag = sqrt(sumSq / span)
+                // Blend RMS & peak for musical responsiveness
+                val effMag = rmsMag * 0.65f + maxMag * 0.35f
+                val db = if (effMag > 1e-7f) (20f * log10(effMag)) else -140f
+                // Subtle perceptual high-frequency tilt (+2.5 dB per octave above 250 Hz)
+                val octAbove = if (fCenter > 250f) (ln(fCenter / 250f) / ln(2f)) else 0f
+                val normDb = ((db + octAbove * 2.2f - minDb) / dbSpan).coerceIn(0f, 1.35f)
 
                 val bandWeight = when {
-                    frac0 < 0.22f -> p.bassWeight
-                    frac0 < 0.62f -> p.midWeight
+                    fCenter < 250f -> p.bassWeight
+                    fCenter < 2500f -> p.midWeight
                     else -> p.trebleWeight
                 }
-                val target = (dbScaled * gain * bandWeight).coerceIn(0f, 1.5f)
+                val target = (normDb * gain * bandWeight).coerceIn(0f, 1.5f)
                 smoothBins[i] = smoothBins[i] * smooth + target * (1f - smooth)
 
                 when {
-                    frac0 < 0.22f -> { bSum += smoothBins[i]; bCnt++ }
-                    frac0 < 0.62f -> { mSum += smoothBins[i]; mCnt++ }
+                    fCenter < 250f -> { bSum += smoothBins[i]; bCnt++ }
+                    fCenter < 2500f -> { mSum += smoothBins[i]; mCnt++ }
                     else -> { tSum += smoothBins[i]; tCnt++ }
                 }
 
                 if (smoothBins[i] >= peakCaps[i]) {
                     peakCaps[i] = smoothBins[i]
-                    peakHoldTimer[i] = 0.22f
+                    peakHoldTimer[i] = 0.24f
                 } else {
                     peakHoldTimer[i] -= dt
                     if (peakHoldTimer[i] <= 0f) {
-                        peakCaps[i] = max(smoothBins[i], peakCaps[i] - dt * 0.55f)
+                        peakCaps[i] = max(smoothBins[i], peakCaps[i] - dt * 0.65f)
                     }
                 }
             }
@@ -272,43 +350,41 @@ class AudioRippleVisualizerView @JvmOverloads constructor(
             midEnergy = if (mCnt > 0) mSum / mCnt else 0f
             trebleEnergy = if (tCnt > 0) tSum / tCnt else 0f
         } else {
-            val tSec = now / 1000f
-            val smooth = p.smoothing.coerceIn(0f, 0.97f)
+            // ZERO FAKE WAVES: cleanly decay to 0 when paused or silent
             for (i in 0 until densityCount) {
-                val idleTarget = if (playing) {
-                    (0.14f + 0.10f * sin(tSec * 2.6f + i * 0.28f)).coerceAtLeast(0.03f)
-                } else {
-                    (0.04f + 0.025f * sin(tSec * 1.1f + i * 0.18f)).coerceAtLeast(0.01f)
-                }
-                smoothBins[i] = smoothBins[i] * smooth + idleTarget * (1f - smooth)
-                peakCaps[i] = max(smoothBins[i], peakCaps[i] - dt * 0.45f)
+                smoothBins[i] *= smooth
+                if (smoothBins[i] < 0.002f) smoothBins[i] = 0f
+                peakCaps[i] = max(smoothBins[i], peakCaps[i] - dt * 0.75f)
             }
-            bassEnergy = if (playing) 0.15f else 0.04f
-            midEnergy = bassEnergy * 0.8f
-            trebleEnergy = bassEnergy * 0.6f
+            bassEnergy = 0f
+            midEnergy = 0f
+            trebleEnergy = 0f
         }
 
-        // Beat detection for pulse scale & camera micro-shake & expanding ripples
-        bassAvg = bassAvg * 0.94f + bassEnergy * 0.06f
-        val bassDelta = bassEnergy - prevBass
+        // True bass spectral-flux onset detection for beat pulse, micro-shake & shockwave ripples
+        bassAvg = bassAvg * 0.92f + bassEnergy * 0.08f
+        val bassFlux = bassEnergy - prevBass
         prevBass = bassEnergy
-        if (hasAudio && bassEnergy > max(0.24f, bassAvg * 1.18f) && bassDelta > 0.025f) {
-            beatEnergy = min(1f, beatEnergy + 0.62f)
-            if (ripples.size < 12) {
+        if (hasAudio && bassEnergy > max(0.28f, bassAvg * 1.16f) && bassFlux > 0.032f && (now - lastBeatSpawnMs) > 130L) {
+            lastBeatSpawnMs = now
+            beatEnergy = min(1f, beatEnergy + (0.45f + bassFlux * 2.2f))
+            if (ripples.size < 14) {
                 ripples.add(
                     RippleRing(
-                        radius = min(w, h) * 0.18f * p.scale,
-                        alpha = 0.72f,
-                        speed = min(w, h) * (0.28f + bassEnergy * 0.22f),
+                        radius = min(w, h) * 0.19f * p.scale,
+                        alpha = (0.55f + bassEnergy * 0.35f).coerceIn(0.4f, 0.92f),
+                        speed = min(w, h) * (0.26f + bassEnergy * 0.28f),
                         stroke = max(1f, p.lineWidth * dp * 0.55f)
                     )
                 )
             }
         }
-        beatEnergy = max(0f, beatEnergy - dt * 3.2f)
-        rotationAngle += p.rotationSpeed * dt * (1f + beatEnergy * 0.6f)
+        beatEnergy = max(0f, beatEnergy - dt * 3.4f)
+        if (hasAudio) {
+            rotationAngle += p.rotationSpeed * dt * (1f + beatEnergy * 0.75f)
+        }
 
-        // Draw onto trail offscreen buffer
+        // Render onto offscreen trail buffer
         val tc = trailCanvas
         val tb = trailBitmap
         if (tc != null && tb != null) {
@@ -321,22 +397,21 @@ class AudioRippleVisualizerView @JvmOverloads constructor(
             )
             tc.drawRect(0f, 0f, w, h, fadePaint)
 
-            val shakeAmp = beatEnergy * p.beatShake * 3.8f * dp
-            val shakeX = if (shakeAmp > 0.1f) (Random.nextFloat() * 2f - 1f) * shakeAmp else 0f
-            val shakeY = if (shakeAmp > 0.1f) (Random.nextFloat() * 2f - 1f) * shakeAmp else 0f
+            val shakeAmp = beatEnergy * p.beatShake * 4.0f * dp
+            val shakeX = if (shakeAmp > 0.15f) (Random.nextFloat() * 2f - 1f) * shakeAmp else 0f
+            val shakeY = if (shakeAmp > 0.15f) (Random.nextFloat() * 2f - 1f) * shakeAmp else 0f
 
             val cx = w * 0.5f + shakeX
             val cy = h * 0.5f + shakeY
             val minDim = min(w, h)
-            val pulseMult = 1f + beatEnergy * (p.beatPulseScale - 1f) * 0.42f
-            val baseRadius = minDim * 0.205f * p.scale * pulseMult
-            val maxBarLen = minDim * 0.195f * p.scale * pulseMult
+            val pulseMult = 1f + beatEnergy * (p.beatPulseScale - 1f) * 0.48f
+            val baseRadius = minDim * 0.20f * p.scale * pulseMult
+            val maxBarLen = minDim * 0.21f * p.scale * pulseMult
 
             // Optional Architectural Reference Grid
             if (p.showGrid) {
                 gridPaint.color = Color.argb(34, Color.red(fgColor), Color.green(fgColor), Color.blue(fgColor))
-                val rings = 4
-                for (rIdx in 1..rings) {
+                for (rIdx in 1..4) {
                     tc.drawCircle(w * 0.5f, h * 0.5f, minDim * 0.11f * rIdx, gridPaint)
                 }
                 tc.drawLine(0f, h * 0.5f, w, h * 0.5f, gridPaint)
@@ -348,23 +423,23 @@ class AudioRippleVisualizerView @JvmOverloads constructor(
             if (glowPx != lastGlowVal) {
                 lastGlowVal = glowPx
                 strokePaint.maskFilter = if (glowPx > 0.5f) {
-                    BlurMaskFilter(glowPx * dp * 0.6f, BlurMaskFilter.Blur.SOLID)
+                    BlurMaskFilter(glowPx * dp * 0.65f, BlurMaskFilter.Blur.SOLID)
                 } else null
                 fillPaint.maskFilter = strokePaint.maskFilter
             }
 
-            // Expanding music-reactive ripple rings
+            // 1. Beat-triggered expanding shockwave ripple rings
             val iter = ripples.iterator()
             while (iter.hasNext()) {
                 val ring = iter.next()
                 ring.radius += ring.speed * dt
-                ring.alpha -= dt * 0.58f
-                if (ring.alpha <= 0.02f || ring.radius > minDim * 0.68f) {
+                ring.alpha -= dt * 0.62f
+                if (ring.alpha <= 0.02f || ring.radius > minDim * 0.72f) {
                     iter.remove()
                 } else {
                     strokePaint.strokeWidth = ring.stroke
                     strokePaint.color = Color.argb(
-                        (ring.alpha * 160).toInt().coerceIn(0, 255),
+                        (ring.alpha * 175).toInt().coerceIn(0, 255),
                         Color.red(fgColor),
                         Color.green(fgColor),
                         Color.blue(fgColor)
@@ -373,23 +448,31 @@ class AudioRippleVisualizerView @JvmOverloads constructor(
                 }
             }
 
-            // Inner reactive continuous ripple contour
             val strokePx = max(1f, p.lineWidth * dp * 0.72f)
-            strokePaint.strokeWidth = strokePx * 0.75f
-            strokePaint.color = Color.argb(140, Color.red(fgColor), Color.green(fgColor), Color.blue(fgColor))
-            wavePath.reset()
-            for (i in 0..densityCount) {
-                val idx = i % densityCount
-                val angle = rotationAngle + (idx.toFloat() / densityCount) * (2f * PI.toFloat())
-                val r = baseRadius * (0.86f + smoothBins[idx] * 0.22f)
-                val x = cx + cos(angle) * r
-                val y = cy + sin(angle) * r
-                if (i == 0) wavePath.moveTo(x, y) else wavePath.lineTo(x, y)
-            }
-            wavePath.close()
-            tc.drawPath(wavePath, strokePaint)
 
-            // Radial 128-element frequency rays + Peak Hold Caps
+            // 2. Outer fluid audio-reactive ripple contour (smooth Bezier envelope over live FFT)
+            strokePaint.strokeWidth = max(1.1f * dp, strokePx * 0.85f)
+            strokePaint.color = Color.argb(
+                (95 + (bassEnergy * 115).toInt()).coerceIn(85, 225),
+                Color.red(fgColor),
+                Color.green(fgColor),
+                Color.blue(fgColor)
+            )
+            buildSmoothClosedWavePath(outerWavePath, cx, cy, densityCount) { idx ->
+                baseRadius + smoothBins[idx] * maxBarLen * 0.92f
+            }
+            tc.drawPath(outerWavePath, strokePaint)
+
+            // 3. Inner reactive ripple contour (mirrored harmonic depth)
+            strokePaint.strokeWidth = max(1f, strokePx * 0.58f)
+            strokePaint.color = Color.argb(120, Color.red(fgColor), Color.green(fgColor), Color.blue(fgColor))
+            buildSmoothClosedWavePath(innerWavePath, cx, cy, densityCount) { idx ->
+                val mirrorIdx = (densityCount - 1 - idx)
+                baseRadius * (0.84f - smoothBins[mirrorIdx] * 0.14f)
+            }
+            tc.drawPath(innerWavePath, strokePaint)
+
+            // 4. Radial N-element FFT frequency rays + Peak Hold Caps
             strokePaint.strokeWidth = strokePx
             for (i in 0 until densityCount) {
                 val angle = rotationAngle + (i.toFloat() / densityCount) * (2f * PI.toFloat())
@@ -397,23 +480,42 @@ class AudioRippleVisualizerView @JvmOverloads constructor(
                 val sinA = sin(angle)
                 val mag = smoothBins[i]
                 val r0 = baseRadius
-                val r1 = baseRadius + max(2f * dp, mag * maxBarLen)
+                val r1 = baseRadius + max(1.5f * dp, mag * maxBarLen)
 
-                val alpha = (110 + (mag * 145).toInt()).coerceIn(90, 255)
+                val alpha = (95 + (mag * 160).toInt()).coerceIn(85, 255)
                 strokePaint.color = Color.argb(alpha, Color.red(fgColor), Color.green(fgColor), Color.blue(fgColor))
                 tc.drawLine(cx + cosA * r0, cy + sinA * r0, cx + cosA * r1, cy + sinA * r1, strokePaint)
 
-                if (p.showPeakCaps) {
-                    val capR = baseRadius + max(4f * dp, peakCaps[i] * maxBarLen) + 4f * dp
-                    fillPaint.color = Color.argb(230, Color.red(fgColor), Color.green(fgColor), Color.blue(fgColor))
-                    tc.drawCircle(cx + cosA * capR, cy + sinA * capR, max(1.4f * dp, strokePx * 0.45f), fillPaint)
+                if (p.showPeakCaps && peakCaps[i] > 0.015f) {
+                    val capR = baseRadius + peakCaps[i] * maxBarLen + 4.5f * dp
+                    fillPaint.color = Color.argb(235, Color.red(fgColor), Color.green(fgColor), Color.blue(fgColor))
+                    tc.drawCircle(cx + cosA * capR, cy + sinA * capR, max(1.4f * dp, strokePx * 0.44f), fillPaint)
                 }
             }
 
-            // Center core ring
-            strokePaint.strokeWidth = max(1.2f * dp, strokePx * 0.55f)
-            strokePaint.color = Color.argb(95, Color.red(fgColor), Color.green(fgColor), Color.blue(fgColor))
-            tc.drawCircle(cx, cy, baseRadius * 0.62f, strokePaint)
+            // 5. Core live PCM time-domain oscilloscope ring (direct raw waveform proof!)
+            val oscRadius = baseRadius * 0.58f
+            val oscAmp = baseRadius * 0.24f * p.sensitivity.coerceIn(0.4f, 2.0f)
+            val oscPoints = 96
+            oscPath.reset()
+            for (i in 0..oscPoints) {
+                val idx = i % oscPoints
+                val angle = (idx.toFloat() / oscPoints) * (2f * PI.toFloat())
+                val sVal = if (hasAudio) sampleBuf[(idx * fftN) / oscPoints] else 0f
+                val r = oscRadius + sVal * oscAmp
+                val x = cx + cos(angle) * r
+                val y = cy + sin(angle) * r
+                if (i == 0) oscPath.moveTo(x, y) else oscPath.lineTo(x, y)
+            }
+            oscPath.close()
+            strokePaint.strokeWidth = max(1f, strokePx * 0.52f)
+            strokePaint.color = Color.argb(
+                if (hasAudio) 175 else 75,
+                Color.red(fgColor),
+                Color.green(fgColor),
+                Color.blue(fgColor)
+            )
+            tc.drawPath(oscPath, strokePaint)
 
             canvas.drawBitmap(tb, 0f, 0f, null)
         } else {
@@ -423,24 +525,25 @@ class AudioRippleVisualizerView @JvmOverloads constructor(
         // Corner HUD info (drawn crisp directly on main canvas, no trail blur)
         if (p.showHud) {
             hudPaint.textSize = 10.5f * dp
-            hudPaint.color = Color.argb(195, Color.red(mutedColor), Color.green(mutedColor), Color.blue(mutedColor))
+            hudPaint.color = Color.argb(200, Color.red(mutedColor), Color.green(mutedColor), Color.blue(mutedColor))
             val pad = 14f * dp
             val lineH = 14f * dp
 
-            // Top-left: FFT & FPS
-            canvas.drawText("FFT ${p.fftSize} · ${fpsSmooth.toInt()} FPS", pad, pad + lineH, hudPaint)
+            val liveTag = if (hasAudio) "LIVE PCM" else if (playing) "SYNC" else "PAUSED"
+            canvas.drawText("FFT ${p.fftSize} · ${fpsSmooth.toInt()} FPS · $liveTag", pad, pad + lineH, hudPaint)
+
             val br = bitrateTextProvider()
-            if (br.isNotBlank()) {
-                canvas.drawText(br, pad, pad + lineH * 2.1f, hudPaint)
+            val rmsTxt = if (hasAudio) String.format("RMS %.1f dB", AudioVisualizerBus.liveRmsDb) else "RMS -∞ dB"
+            val line2 = listOf(br, rmsTxt).filter { it.isNotBlank() }.joinToString(" · ")
+            if (line2.isNotBlank()) {
+                canvas.drawText(line2, pad, pad + lineH * 2.1f, hudPaint)
             }
 
-            // Bottom-left: 3-Band live readout
             val bPct = (bassEnergy * 100).toInt().coerceIn(0, 150)
             val mPct = (midEnergy * 100).toInt().coerceIn(0, 150)
             val tPct = (trebleEnergy * 100).toInt().coerceIn(0, 150)
             canvas.drawText("BASS $bPct%  MID $mPct%  TREBLE $tPct%", pad, h - pad, hudPaint)
 
-            // Bottom-right: Density & Gain
             val rightText = "N=${p.density} · ${String.format("%.2fx", p.sensitivity)}"
             val rw = hudPaint.measureText(rightText)
             canvas.drawText(rightText, w - pad - rw, h - pad, hudPaint)

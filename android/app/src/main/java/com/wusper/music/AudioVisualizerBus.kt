@@ -1,6 +1,8 @@
 package com.wusper.music
 
 import android.content.Context
+import kotlin.math.abs
+import kotlin.math.log10
 import kotlin.math.sqrt
 
 data class VisualizerParams(
@@ -28,50 +30,122 @@ data class VisualizerParams(
 )
 
 object AudioVisualizerBus {
-    private const val RING_SIZE = 8192
+    private const val RING_SIZE = 32768 // Power of 2; ~680ms at 48kHz contiguous PCM
     private val ringBuffer = FloatArray(RING_SIZE)
+
     @Volatile
     private var writePos = 0
+
+    @Volatile
+    private var filledCount = 0
+
     @Volatile
     var lastSampleTimeMs: Long = 0L
         private set
+
+    @Volatile
+    var isPlaybackActive: Boolean = false
+        private set
+
     @Volatile
     var liveRms: Float = 0f
         private set
+
+    @Volatile
+    var livePeak: Float = 0f
+        private set
+
+    @Volatile
+    var liveRmsDb: Float = -96f
+        private set
+
+    @Volatile
+    var livePeakDb: Float = -96f
+        private set
+
     @Volatile
     var livePcmSampleRate: Int = 48000
         private set
+
     @Volatile
     var livePcmChannels: Int = 2
         private set
+
     @Volatile
     var livePcmBitDepth: Int = 16
         private set
 
+    @Volatile
+    var livePcmEncodingName: String = ""
+        private set
+
+    @Volatile
+    var totalPacketsTapped: Long = 0L
+        private set
+
     val params = VisualizerParams()
 
-    fun pushMonoSamples(samples: FloatArray, count: Int, sampleRate: Int, channels: Int, bitDepth: Int) {
+    fun setPlaybackActive(active: Boolean) {
+        isPlaybackActive = active
+        if (!active) {
+            liveRms = 0f
+            livePeak = 0f
+            liveRmsDb = -96f
+            livePeakDb = -96f
+        }
+    }
+
+    fun clear() {
+        ringBuffer.fill(0f)
+        writePos = 0
+        filledCount = 0
+        liveRms = 0f
+        livePeak = 0f
+        liveRmsDb = -96f
+        livePeakDb = -96f
+    }
+
+    fun pushMonoSamples(
+        samples: FloatArray,
+        count: Int,
+        sampleRate: Int,
+        channels: Int,
+        bitDepth: Int,
+        encodingName: String = ""
+    ) {
         if (count <= 0) return
         livePcmSampleRate = if (sampleRate > 0) sampleRate else 48000
         livePcmChannels = if (channels > 0) channels else 2
         livePcmBitDepth = if (bitDepth > 0) bitDepth else 16
+        if (encodingName.isNotBlank()) livePcmEncodingName = encodingName
 
         var sumSq = 0.0
+        var peak = 0f
         var wp = writePos
         for (i in 0 until count) {
             val s = samples[i].coerceIn(-1f, 1f)
             ringBuffer[wp] = s
             wp = (wp + 1) and (RING_SIZE - 1)
             sumSq += (s * s).toDouble()
+            val a = abs(s)
+            if (a > peak) peak = a
         }
         writePos = wp
-        liveRms = sqrt(sumSq / count).toFloat()
+        filledCount = (filledCount + count).coerceAtMost(RING_SIZE)
+        val rms = sqrt(sumSq / count).toFloat()
+        liveRms = rms
+        livePeak = peak
+        liveRmsDb = if (rms > 1e-5f) (20.0 * log10(rms.toDouble())).toFloat().coerceIn(-96f, 0f) else -96f
+        livePeakDb = if (peak > 1e-5f) (20.0 * log10(peak.toDouble())).toFloat().coerceIn(-96f, 0f) else -96f
         lastSampleTimeMs = System.currentTimeMillis()
+        totalPacketsTapped++
     }
 
     fun copyLatestSamples(dest: FloatArray, count: Int): Boolean {
         val n = count.coerceAtMost(RING_SIZE).coerceAtMost(dest.size)
-        val fresh = (System.currentTimeMillis() - lastSampleTimeMs) < 350L
+        val fresh = isPlaybackActive &&
+            filledCount >= 128 &&
+            (System.currentTimeMillis() - lastSampleTimeMs) < 2500L
         if (!fresh) {
             dest.fill(0f, 0, n)
             return false

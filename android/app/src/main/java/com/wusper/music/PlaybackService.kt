@@ -6,13 +6,16 @@ import android.content.Intent
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.session.MediaSession
@@ -22,13 +25,20 @@ import java.nio.ByteOrder
 
 data class LiveAudioSpec(
     val mimeType: String = "",
+    val containerMimeType: String = "",
     val codecs: String = "",
+    val decoderName: String = "",
     val sampleRate: Int = 0,
     val bitrate: Int = 0,
     val averageBitrate: Int = 0,
     val peakBitrate: Int = 0,
     val channelCount: Int = 0,
     val bitDepth: Int = 0,
+    val pcmEncoding: Int = Format.NO_VALUE,
+    val encoderDelay: Int = 0,
+    val encoderPadding: Int = 0,
+    val maxInputSize: Int = 0,
+    val language: String = "",
     val audioSessionId: Int = 0,
     val isDolby: Boolean = false,
     val isLossless: Boolean = false
@@ -69,23 +79,36 @@ data class LiveAudioSpec(
 @OptIn(UnstableApi::class)
 private class AudioTapProcessor : BaseAudioProcessor() {
 
-    private var monoScratch = FloatArray(2048)
+    private var monoScratch = FloatArray(4096)
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         return when (inputAudioFormat.encoding) {
+            C.ENCODING_PCM_8BIT,
             C.ENCODING_PCM_16BIT,
-            C.ENCODING_PCM_FLOAT,
             C.ENCODING_PCM_24BIT,
-            C.ENCODING_PCM_32BIT -> inputAudioFormat
+            C.ENCODING_PCM_24BIT_BIG_ENDIAN,
+            C.ENCODING_PCM_32BIT,
+            C.ENCODING_PCM_32BIT_BIG_ENDIAN,
+            C.ENCODING_PCM_FLOAT -> inputAudioFormat
             else -> AudioProcessor.AudioFormat.NOT_SET
         }
+    }
+
+    override fun onFlush() {
+        super.onFlush()
+        AudioVisualizerBus.clear()
+    }
+
+    override fun onReset() {
+        super.onReset()
+        AudioVisualizerBus.clear()
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
         val remaining = inputBuffer.remaining()
         if (remaining <= 0) return
 
-        tapBuffer(inputBuffer.duplicate().order(ByteOrder.LITTLE_ENDIAN), remaining)
+        tapBuffer(inputBuffer.duplicate(), remaining)
 
         val out = replaceOutputBuffer(remaining)
         out.put(inputBuffer)
@@ -96,51 +119,71 @@ private class AudioTapProcessor : BaseAudioProcessor() {
         val fmt = inputAudioFormat
         val channels = fmt.channelCount.coerceAtLeast(1)
         val encoding = fmt.encoding
-        val bytesPerSample = when (encoding) {
-            C.ENCODING_PCM_16BIT -> 2
-            C.ENCODING_PCM_24BIT -> 3
-            C.ENCODING_PCM_32BIT, C.ENCODING_PCM_FLOAT -> 4
+        val bytesPerSample: Int
+        val encodingName: String
+        when (encoding) {
+            C.ENCODING_PCM_8BIT -> { bytesPerSample = 1; encodingName = "PCM 8-bit" }
+            C.ENCODING_PCM_16BIT -> { bytesPerSample = 2; encodingName = "PCM 16-bit LE" }
+            C.ENCODING_PCM_24BIT -> { bytesPerSample = 3; encodingName = "PCM 24-bit LE" }
+            C.ENCODING_PCM_24BIT_BIG_ENDIAN -> { bytesPerSample = 3; encodingName = "PCM 24-bit BE" }
+            C.ENCODING_PCM_32BIT -> { bytesPerSample = 4; encodingName = "PCM 32-bit LE" }
+            C.ENCODING_PCM_32BIT_BIG_ENDIAN -> { bytesPerSample = 4; encodingName = "PCM 32-bit BE" }
+            C.ENCODING_PCM_FLOAT -> { bytesPerSample = 4; encodingName = "PCM 32-bit Float" }
             else -> return
         }
+
+        val isBigEndian = encoding == C.ENCODING_PCM_24BIT_BIG_ENDIAN || encoding == C.ENCODING_PCM_32BIT_BIG_ENDIAN
+        buf.order(if (isBigEndian) ByteOrder.BIG_ENDIAN else ByteOrder.LITTLE_ENDIAN)
+
         val bitDepth = bytesPerSample * 8
         val frameSize = bytesPerSample * channels
         val totalFrames = byteCount / frameSize
         if (totalFrames <= 0) return
 
-        val step = if (totalFrames > 2048) totalFrames / 1024 else 1
-        val outCount = (totalFrames + step - 1) / step
-        if (monoScratch.size < outCount) {
-            monoScratch = FloatArray(outCount)
+        // Contiguous 1:1 PCM capture (zero frame skipping, zero aliasing)
+        if (monoScratch.size < totalFrames) {
+            monoScratch = FloatArray(totalFrames)
         }
 
-        var idx = 0
         val startPos = buf.position()
-        var frame = 0
-        while (frame < totalFrames && idx < outCount) {
+        val invCh = 1f / channels
+        for (frame in 0 until totalFrames) {
             val base = startPos + frame * frameSize
             var sum = 0f
             for (ch in 0 until channels) {
                 val pos = base + ch * bytesPerSample
                 val sample = when (encoding) {
+                    C.ENCODING_PCM_8BIT -> ((buf.get(pos).toInt() and 0xFF) - 128) / 128f
                     C.ENCODING_PCM_16BIT -> buf.getShort(pos) / 32768f
                     C.ENCODING_PCM_FLOAT -> buf.getFloat(pos)
                     C.ENCODING_PCM_24BIT -> {
                         val b0 = buf.get(pos).toInt() and 0xFF
                         val b1 = buf.get(pos + 1).toInt() and 0xFF
                         val b2 = buf.get(pos + 2).toInt()
-                        val v = (b2 shl 16) or (b1 shl 8) or b0
-                        v / 8388608f
+                        ((b2 shl 16) or (b1 shl 8) or b0) / 8388608f
                     }
-                    C.ENCODING_PCM_32BIT -> buf.getInt(pos) / 2147483648f
+                    C.ENCODING_PCM_24BIT_BIG_ENDIAN -> {
+                        val b0 = buf.get(pos).toInt()
+                        val b1 = buf.get(pos + 1).toInt() and 0xFF
+                        val b2 = buf.get(pos + 2).toInt() and 0xFF
+                        ((b0 shl 16) or (b1 shl 8) or b2) / 8388608f
+                    }
+                    C.ENCODING_PCM_32BIT, C.ENCODING_PCM_32BIT_BIG_ENDIAN -> buf.getInt(pos) / 2147483648f
                     else -> 0f
                 }
                 sum += sample
             }
-            monoScratch[idx++] = sum / channels
-            frame += step
+            monoScratch[frame] = sum * invCh
         }
 
-        AudioVisualizerBus.pushMonoSamples(monoScratch, idx, fmt.sampleRate, channels, bitDepth)
+        AudioVisualizerBus.pushMonoSamples(
+            samples = monoScratch,
+            count = totalFrames,
+            sampleRate = fmt.sampleRate,
+            channels = channels,
+            bitDepth = bitDepth,
+            encodingName = encodingName
+        )
     }
 }
 
@@ -154,6 +197,40 @@ class PlaybackService : MediaSessionService() {
 
     private var mediaSession: MediaSession? = null
 
+    private fun updateSpecFromFormat(fmt: Format, sessionId: Int) {
+        val mime = (fmt.sampleMimeType ?: "").lowercase()
+        val isDolby = mime.contains("ac3") || mime.contains("eac3") ||
+            mime.contains("ac4") || mime.contains("dolby")
+        val isLossless = mime.contains("flac") || mime.contains("alac") ||
+            mime.contains("raw") || mime.contains("wav") || mime.contains("aiff")
+        val bitDepth = when (fmt.pcmEncoding) {
+            C.ENCODING_PCM_8BIT -> 8
+            C.ENCODING_PCM_16BIT -> 16
+            C.ENCODING_PCM_24BIT, C.ENCODING_PCM_24BIT_BIG_ENDIAN -> 24
+            C.ENCODING_PCM_32BIT, C.ENCODING_PCM_32BIT_BIG_ENDIAN, C.ENCODING_PCM_FLOAT -> 32
+            else -> 0
+        }
+        currentLiveSpec = currentLiveSpec.copy(
+            mimeType = mime,
+            containerMimeType = fmt.containerMimeType ?: currentLiveSpec.containerMimeType,
+            codecs = fmt.codecs ?: "",
+            sampleRate = if (fmt.sampleRate > 0) fmt.sampleRate else currentLiveSpec.sampleRate,
+            bitrate = if (fmt.bitrate > 0) fmt.bitrate else currentLiveSpec.bitrate,
+            averageBitrate = if (fmt.averageBitrate > 0) fmt.averageBitrate else currentLiveSpec.averageBitrate,
+            peakBitrate = if (fmt.peakBitrate > 0) fmt.peakBitrate else currentLiveSpec.peakBitrate,
+            channelCount = if (fmt.channelCount > 0) fmt.channelCount else currentLiveSpec.channelCount,
+            bitDepth = if (bitDepth > 0) bitDepth else currentLiveSpec.bitDepth,
+            pcmEncoding = if (fmt.pcmEncoding != Format.NO_VALUE) fmt.pcmEncoding else currentLiveSpec.pcmEncoding,
+            encoderDelay = fmt.encoderDelay.coerceAtLeast(0),
+            encoderPadding = fmt.encoderPadding.coerceAtLeast(0),
+            maxInputSize = fmt.maxInputSize.coerceAtLeast(0),
+            language = fmt.language ?: "",
+            audioSessionId = sessionId,
+            isDolby = isDolby,
+            isLossless = isLossless
+        )
+    }
+
     override fun onCreate() {
         super.onCreate()
 
@@ -165,7 +242,7 @@ class PlaybackService : MediaSessionService() {
 
         val tapProcessor = AudioTapProcessor()
 
-        // High-precision float/lossless output sink + PCM tap for real-time FFT visualizer
+        // High-precision float/lossless output sink + zero-aliasing PCM tap for real-time FFT visualizer
         val renderersFactory = object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(
                 context: Context,
@@ -189,40 +266,44 @@ class PlaybackService : MediaSessionService() {
 
         AudioEqEngine.attachToSession(this, player.audioSessionId)
 
+        player.addAnalyticsListener(object : AnalyticsListener {
+            override fun onAudioDecoderInitialized(
+                eventTime: AnalyticsListener.EventTime,
+                decoderName: String,
+                initializedTimestampMs: Long,
+                initializationDurationMs: Long
+            ) {
+                currentLiveSpec = currentLiveSpec.copy(decoderName = decoderName)
+            }
+
+            override fun onAudioInputFormatChanged(
+                eventTime: AnalyticsListener.EventTime,
+                format: Format,
+                decoderReuseEvaluation: DecoderReuseEvaluation?
+            ) {
+                updateSpecFromFormat(format, player.audioSessionId)
+            }
+        })
+
         player.addListener(object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                AudioVisualizerBus.setPlaybackActive(isPlaying)
+            }
+
             override fun onAudioSessionIdChanged(audioSessionId: Int) {
                 AudioEqEngine.attachToSession(this@PlaybackService, audioSessionId)
                 currentLiveSpec = currentLiveSpec.copy(audioSessionId = audioSessionId)
             }
 
             override fun onTracksChanged(tracks: Tracks) {
+                // Reset per-track decoder/bitrate fields before populating new track
+                currentLiveSpec = LiveAudioSpec(
+                    decoderName = currentLiveSpec.decoderName,
+                    audioSessionId = player.audioSessionId
+                )
                 for (group in tracks.groups) {
                     if (group.type == C.TRACK_TYPE_AUDIO && group.length > 0) {
-                        val fmt = group.getTrackFormat(0)
-                        val mime = (fmt.sampleMimeType ?: "").lowercase()
-                        val isDolby = mime.contains("ac3") || mime.contains("eac3") ||
-                            mime.contains("ac4") || mime.contains("dolby")
-                        val isLossless = mime.contains("flac") || mime.contains("alac") ||
-                            mime.contains("raw") || mime.contains("wav") || mime.contains("aiff")
-                        val bitDepth = when (fmt.pcmEncoding) {
-                            C.ENCODING_PCM_16BIT -> 16
-                            C.ENCODING_PCM_24BIT, C.ENCODING_PCM_24BIT_BIG_ENDIAN -> 24
-                            C.ENCODING_PCM_32BIT, C.ENCODING_PCM_32BIT_BIG_ENDIAN, C.ENCODING_PCM_FLOAT -> 32
-                            else -> 0
-                        }
-                        currentLiveSpec = LiveAudioSpec(
-                            mimeType = mime,
-                            codecs = fmt.codecs ?: "",
-                            sampleRate = if (fmt.sampleRate > 0) fmt.sampleRate else 0,
-                            bitrate = if (fmt.bitrate > 0) fmt.bitrate else 0,
-                            averageBitrate = if (fmt.averageBitrate > 0) fmt.averageBitrate else 0,
-                            peakBitrate = if (fmt.peakBitrate > 0) fmt.peakBitrate else 0,
-                            channelCount = if (fmt.channelCount > 0) fmt.channelCount else 0,
-                            bitDepth = bitDepth,
-                            audioSessionId = player.audioSessionId,
-                            isDolby = isDolby,
-                            isLossless = isLossless
-                        )
+                        updateSpecFromFormat(group.getTrackFormat(0), player.audioSessionId)
                         break
                     }
                 }
@@ -256,6 +337,8 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        AudioVisualizerBus.setPlaybackActive(false)
+        AudioVisualizerBus.clear()
         AudioEqEngine.release()
         mediaSession?.run {
             player.release()
