@@ -1982,16 +1982,11 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val text = buildString {
-            append("#EXTM3U
-# Wusper Music Playlist: $name (${tracks.size} 首)
-
-")
+            append("#EXTM3U\n# Wusper Music Playlist: $name (${tracks.size} 首)\n\n")
             tracks.forEachIndexed { i, t ->
                 val sec = (t.durationMs / 1000L).coerceAtLeast(0L)
-                append("#EXTINF:$sec,${t.artist} - ${t.title}
-")
-                append("${i + 1}. ${t.title} — ${t.artist} [${t.qualityBadge()}]
-")
+                append("#EXTINF:$sec,${t.artist} - ${t.title}\n")
+                append("${i + 1}. ${t.title} — ${t.artist} [${t.qualityBadge()}]\n")
             }
         }
         val intent = Intent(Intent.ACTION_SEND).apply {
