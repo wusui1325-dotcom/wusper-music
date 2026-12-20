@@ -51,7 +51,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:letterSpacing="0.12"
-                    android:text="MONO · HI-RES · ZERO ADS"
+                    android:text="SPATIAL · HI-RES · STUDIO"
                     android:textColor="@color/fg_muted"
                     android:textSize="9.5sp" />
             </LinearLayout>
@@ -368,11 +368,12 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            android:background="@drawable/bg_card"
+            android:background="@drawable/bg_spatial_panel"
+            android:elevation="6dp"
             android:orientation="vertical"
-            android:paddingHorizontal="14dp"
-            android:paddingTop="10dp"
-            android:paddingBottom="10dp">
+            android:paddingHorizontal="16dp"
+            android:paddingTop="11dp"
+            android:paddingBottom="11dp">
 
             <ProgressBar
                 android:id="@+id/miniProgress"
@@ -576,6 +577,7 @@
             android:layout_weight="1"
             android:id="@+id/fullStageContainer"
             android:background="@drawable/bg_artwork_stage"
+            android:elevation="6dp"
             android:clipToOutline="true">
 
             <ImageView

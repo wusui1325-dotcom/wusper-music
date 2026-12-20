@@ -21,6 +21,8 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.LayoutInflater
 import android.view.View
+import android.view.animation.AccelerateInterpolator
+import android.view.animation.DecelerateInterpolator
 import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.LinearLayout
@@ -217,6 +219,7 @@ class MainActivity : AppCompatActivity() {
         binding.fullRippleVisualizer.isPlayingProvider = { controller?.isPlaying == true }
         binding.fullRippleVisualizer.bitrateTextProvider = { currentBitrateHudText }
         binding.fullAudioMeter.isPlayingProvider = { controller?.isPlaying == true }
+        binding.tabletAudioMeter?.isPlayingProvider = { controller?.isPlaying == true }
 
         setupBackHandler()
         setupRecycler()
@@ -288,7 +291,10 @@ class MainActivity : AppCompatActivity() {
         syncProgressLoop()
         if (isFullPlayerOpen) {
             binding.fullAudioMeter.setMeterActive(true)
+            binding.tabletAudioMeter?.setMeterActive(false)
             if (isVisualizerMode) binding.fullRippleVisualizer.setVisualizerActive(true)
+        } else {
+            binding.tabletAudioMeter?.setMeterActive(true)
         }
     }
 
@@ -296,6 +302,7 @@ class MainActivity : AppCompatActivity() {
         isActivityStarted = false
         binding.fullRippleVisualizer.setVisualizerActive(false)
         binding.fullAudioMeter.setMeterActive(false)
+        binding.tabletAudioMeter?.setMeterActive(false)
         progressHandler.removeCallbacks(progressRunnable)
         controller?.removeListener(playerListener)
         controllerFuture?.let { MediaController.releaseFuture(it) }
@@ -463,6 +470,7 @@ class MainActivity : AppCompatActivity() {
         // Mini-Player actions
         binding.miniPlayerCard.setOnClickListener { openFullPlayer() }
         binding.btnExpandFull.setOnClickListener { openFullPlayer() }
+        binding.btnMiniPrev?.setOnClickListener { controller?.seekToPreviousMediaItem() }
         binding.btnMiniPlayPause.setOnClickListener { togglePlayPause() }
         binding.btnMiniNext.setOnClickListener { controller?.seekToNextMediaItem() }
 
@@ -1296,10 +1304,20 @@ class MainActivity : AppCompatActivity() {
     private fun openFullPlayer() {
         if (isFullPlayerOpen) return
         isFullPlayerOpen = true
+        binding.tabletAudioMeter?.setMeterActive(false)
         binding.fullPlayerOverlay.visibility = View.VISIBLE
-        binding.fullPlayerOverlay.translationY = binding.root.height.toFloat().coerceAtLeast(600f)
+        binding.fullPlayerOverlay.translationY = (binding.root.height * 0.14f).coerceAtLeast(120f)
+        binding.fullPlayerOverlay.scaleX = 0.97f
+        binding.fullPlayerOverlay.scaleY = 0.97f
         binding.fullPlayerOverlay.alpha = 0f
-        binding.fullPlayerOverlay.animate().translationY(0f).alpha(1f).setDuration(240L).start()
+        binding.fullPlayerOverlay.animate()
+            .translationY(0f)
+            .scaleX(1f)
+            .scaleY(1f)
+            .alpha(1f)
+            .setDuration(280L)
+            .setInterpolator(DecelerateInterpolator(2.2f))
+            .start()
         binding.fullAudioMeter.setMeterActive(true)
         applyStageModeUi()
         updateNowPlayingFromController()
@@ -1312,10 +1330,18 @@ class MainActivity : AppCompatActivity() {
         binding.fullRippleVisualizer.setVisualizerActive(false)
         binding.fullAudioMeter.setMeterActive(false)
         binding.fullPlayerOverlay.animate()
-            .translationY(binding.root.height.toFloat().coerceAtLeast(600f))
+            .translationY((binding.root.height * 0.12f).coerceAtLeast(100f))
+            .scaleX(0.97f)
+            .scaleY(0.97f)
             .alpha(0f)
-            .setDuration(200L)
-            .withEndAction { binding.fullPlayerOverlay.visibility = View.GONE }
+            .setDuration(210L)
+            .setInterpolator(AccelerateInterpolator(1.6f))
+            .withEndAction {
+                binding.fullPlayerOverlay.visibility = View.GONE
+                binding.fullPlayerOverlay.scaleX = 1f
+                binding.fullPlayerOverlay.scaleY = 1f
+                if (isActivityStarted) binding.tabletAudioMeter?.setMeterActive(true)
+            }
             .start()
     }
 
@@ -1400,6 +1426,15 @@ class MainActivity : AppCompatActivity() {
             bandContainer.addView(row)
         }
 
+        val swBitPerfect = view.findViewById<Switch>(R.id.swBitPerfect)
+        val sbDynamicRange = view.findViewById<SeekBar>(R.id.sbDynamicRange)
+        val tvDynamicRange = view.findViewById<TextView>(R.id.tvDynamicRangeVal)
+        val sbCrossfeed = view.findViewById<SeekBar>(R.id.sbCrossfeed)
+        val tvCrossfeed = view.findViewById<TextView>(R.id.tvCrossfeedVal)
+        val sbAirClarity = view.findViewById<SeekBar>(R.id.sbAirClarity)
+        val tvAirClarity = view.findViewById<TextView>(R.id.tvAirClarityVal)
+        val swSoftLimiter = view.findViewById<Switch>(R.id.swSoftLimiter)
+
         val sbBass = view.findViewById<SeekBar>(R.id.sbBassBoost)
         val tvBass = view.findViewById<TextView>(R.id.tvBassBoostVal)
         val sbVirt = view.findViewById<SeekBar>(R.id.sbVirtualizer)
@@ -1408,7 +1443,27 @@ class MainActivity : AppCompatActivity() {
         val tvPitch = view.findViewById<TextView>(R.id.tvPitchVal)
         val swSkip = view.findViewById<Switch>(R.id.swSkipSilence)
 
+        var isSyncingSwitches = false
         fun syncDspExtras() {
+            isSyncingSwitches = true
+            val bp = AudioEqEngine.bitPerfectDirect
+            swBitPerfect.isChecked = bp
+            sbDynamicRange.progress = AudioEqEngine.dynamicRangePercent
+            tvDynamicRange.text = "${AudioEqEngine.dynamicRangePercent}%"
+            sbCrossfeed.progress = AudioEqEngine.crossfeedPercent
+            tvCrossfeed.text = "${AudioEqEngine.crossfeedPercent}%"
+            sbAirClarity.progress = AudioEqEngine.airClarityPercent
+            tvAirClarity.text = "${AudioEqEngine.airClarityPercent}%"
+            swSoftLimiter.isChecked = AudioEqEngine.softLimiterEnabled
+
+            val dspAlpha = if (bp) 0.42f else 1.0f
+            bandContainer.alpha = dspAlpha
+            sbDynamicRange.alpha = dspAlpha
+            sbCrossfeed.alpha = dspAlpha
+            sbAirClarity.alpha = dspAlpha
+            sbBass.alpha = dspAlpha
+            sbVirt.alpha = dspAlpha
+
             sbBass.progress = AudioEqEngine.bassBoostStrength / 10
             tvBass.text = "${AudioEqEngine.bassBoostStrength / 10}%"
             sbVirt.progress = AudioEqEngine.virtualizerStrength / 10
@@ -1416,7 +1471,55 @@ class MainActivity : AppCompatActivity() {
             sbPitch.progress = ((AudioEqEngine.pitch - 0.5f) * 100f).toInt().coerceIn(0, 150)
             tvPitch.text = String.format("%.2f×", AudioEqEngine.pitch)
             swSkip.isChecked = AudioEqEngine.skipSilence
+            isSyncingSwitches = false
             updateEqButtonUi()
+        }
+
+        swBitPerfect.setOnCheckedChangeListener { _, isChecked ->
+            if (!isSyncingSwitches) {
+                AudioEqEngine.setBitPerfectDirect(this@MainActivity, isChecked)
+                syncDialogUi()
+                syncDspExtras()
+            }
+        }
+        sbDynamicRange.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser) {
+                    AudioEqEngine.setDynamicRange(this@MainActivity, progress)
+                    tvDynamicRange.text = "$progress%"
+                    if (swBitPerfect.isChecked) syncDspExtras() else updateEqButtonUi()
+                }
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
+        sbCrossfeed.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser) {
+                    AudioEqEngine.setCrossfeed(this@MainActivity, progress)
+                    tvCrossfeed.text = "$progress%"
+                    if (swBitPerfect.isChecked) syncDspExtras() else updateEqButtonUi()
+                }
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
+        sbAirClarity.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser) {
+                    AudioEqEngine.setAirClarity(this@MainActivity, progress)
+                    tvAirClarity.text = "$progress%"
+                    if (swBitPerfect.isChecked) syncDspExtras() else updateEqButtonUi()
+                }
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
+        swSoftLimiter.setOnCheckedChangeListener { _, isChecked ->
+            if (!isSyncingSwitches) {
+                AudioEqEngine.setSoftLimiter(this@MainActivity, isChecked)
+                updateEqButtonUi()
+            }
         }
 
         sbBass.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -1650,6 +1753,9 @@ class MainActivity : AppCompatActivity() {
             binding.tvFullArtist.text = "點選曲目或匯入音訊即可開始"
             hasLoadedArtwork = false
             binding.ivMiniThumb.visibility = View.GONE
+            binding.ivTabletArtwork?.setImageDrawable(null)
+            binding.ivTabletArtwork?.visibility = View.GONE
+            binding.tabletArtworkFallback?.visibility = View.VISIBLE
             applyStageModeUi()
             updateFullFavIcon(null)
             return
@@ -1669,13 +1775,22 @@ class MainActivity : AppCompatActivity() {
                     val bmp = repo.loadAlbumArt(track.uri)
                     if (bmp != null) {
                         binding.ivFullArtwork.setImageBitmap(bmp)
-                        binding.ivMiniThumb.setImageBitmap(bmp)
-                        binding.ivMiniThumb.visibility = View.VISIBLE
+                        binding.ivTabletArtwork?.let { tabArt ->
+                            tabArt.setImageBitmap(bmp)
+                            tabArt.visibility = View.VISIBLE
+                            binding.tabletArtworkFallback?.visibility = View.GONE
+                        } ?: run {
+                            binding.ivMiniThumb.setImageBitmap(bmp)
+                            binding.ivMiniThumb.visibility = View.VISIBLE
+                        }
                         hasLoadedArtwork = true
                     } else {
                         binding.ivFullArtwork.setImageDrawable(null)
                         binding.ivMiniThumb.setImageDrawable(null)
                         binding.ivMiniThumb.visibility = View.GONE
+                        binding.ivTabletArtwork?.setImageDrawable(null)
+                        binding.ivTabletArtwork?.visibility = View.GONE
+                        binding.tabletArtworkFallback?.visibility = View.VISIBLE
                         hasLoadedArtwork = false
                     }
                     applyStageModeUi()
@@ -1700,6 +1815,7 @@ class MainActivity : AppCompatActivity() {
 
         binding.tvFullQualityBadge.text = combined.ifBlank { "READY" }
         binding.tvFullQualityBadge.isSelected = live.isDolby || live.isLossless || track?.isDolby == true || track?.isLossless == true
+        binding.tvTabletQualityBadge?.text = combined.ifBlank { "SPATIAL STUDIO" }
 
         val liveKbps = if (item != null) live.liveBitrateKbps(track?.effectiveBitrateKbps() ?: 0) else 0
         if (liveKbps > 0) {

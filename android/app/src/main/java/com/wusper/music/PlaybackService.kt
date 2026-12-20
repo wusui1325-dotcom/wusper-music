@@ -8,6 +8,7 @@ import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Format
+import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
@@ -198,6 +199,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     private var mediaSession: MediaSession? = null
+    private var studioProcessor: StudioAudioProcessor? = null
 
     private fun updateSpecFromFormat(fmt: Format, sessionId: Int) {
         val mime = (fmt.sampleMimeType ?: "").lowercase()
@@ -235,6 +237,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
+        AudioEqEngine.loadPrefs(this)
 
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
@@ -242,8 +245,12 @@ class PlaybackService : MediaSessionService() {
             .setSpatializationBehavior(C.SPATIALIZATION_BEHAVIOR_AUTO)
             .build()
 
-        // TeeAudioProcessor passes PCM to VisualizerAudioBufferSink, which performs an immediate
-        // zero-cost early return whenever no foreground visualizer/meter is active.
+        // StudioAudioProcessor: 32-bit float mastering DSP + 18ms anti-pop fade-in & DC blocker
+        val studio = StudioAudioProcessor()
+        studioProcessor = studio
+        AudioEqEngine.bindStudioProcessor(studio)
+
+        // TeeAudioProcessor passes post-mastering PCM to VisualizerAudioBufferSink (zero-cost when idle)
         val teeProcessor = TeeAudioProcessor(VisualizerAudioBufferSink())
 
         val renderersFactory = object : DefaultRenderersFactory(this) {
@@ -255,7 +262,7 @@ class PlaybackService : MediaSessionService() {
                 return DefaultAudioSink.Builder(context)
                     .setEnableFloatOutput(false)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                    .setAudioProcessors(arrayOf(teeProcessor))
+                    .setAudioProcessors(arrayOf(studio, teeProcessor))
                     .build()
             }
         }.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
@@ -305,6 +312,15 @@ class PlaybackService : MediaSessionService() {
         player.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 AudioVisualizerBus.setPlaybackActive(isPlaying)
+                if (isPlaying) {
+                    // Smooth 18ms anti-pop ramp when resuming from pause or starting playback
+                    studioProcessor?.triggerAntiPopFadeIn()
+                }
+            }
+
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                // Prevent start-of-track click/pop on manual or automatic track change
+                studioProcessor?.triggerAntiPopFadeIn()
             }
 
             override fun onAudioSessionIdChanged(audioSessionId: Int) {
@@ -355,7 +371,9 @@ class PlaybackService : MediaSessionService() {
     override fun onDestroy() {
         AudioVisualizerBus.setPlaybackActive(false)
         AudioVisualizerBus.clear()
+        AudioEqEngine.bindStudioProcessor(null)
         AudioEqEngine.release()
+        studioProcessor = null
         mediaSession?.run {
             player.release()
             release()

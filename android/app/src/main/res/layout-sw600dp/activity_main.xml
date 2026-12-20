@@ -51,7 +51,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:letterSpacing="0.14"
-                    android:text="MONO · HI-RES · TABLET STUDIO"
+                    android:text="SPATIAL · HI-RES · STUDIO"
                     android:textColor="@color/fg_muted"
                     android:textSize="10sp" />
             </LinearLayout>
@@ -377,17 +377,18 @@
                 </FrameLayout>
             </LinearLayout>
 
-            <!-- Right Pane: Persistent Tablet Now-Playing Console Card -->
+            <!-- Right Pane: Persistent Tablet Now-Playing Spatial Studio Stage -->
             <LinearLayout
                 android:id="@+id/miniPlayerCard"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
-                android:layout_marginStart="18dp"
-                android:layout_weight="0.88"
-                android:background="@drawable/bg_card"
+                android:layout_marginStart="20dp"
+                android:layout_weight="0.92"
+                android:background="@drawable/bg_spatial_panel"
+                android:elevation="6dp"
                 android:gravity="center_horizontal"
                 android:orientation="vertical"
-                android:padding="22dp">
+                android:padding="24dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -396,62 +397,87 @@
                     android:orientation="horizontal">
 
                     <TextView
-                        android:layout_width="0dp"
+                        android:id="@+id/tvTabletQualityBadge"
+                        android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:letterSpacing="0.12"
-                        android:text="NOW PLAYING"
-                        android:textColor="@color/fg_muted"
+                        android:background="@drawable/bg_quality_chip"
+                        android:ellipsize="end"
+                        android:letterSpacing="0.06"
+                        android:maxLines="1"
+                        android:paddingHorizontal="12dp"
+                        android:paddingVertical="5dp"
+                        android:text="SPATIAL STUDIO"
+                        android:textColor="@color/fg"
                         android:textSize="11sp"
                         android:textStyle="bold" />
 
+                    <Space
+                        android:layout_width="0dp"
+                        android:layout_height="1dp"
+                        android:layout_weight="1" />
+
                     <ImageView
                         android:id="@+id/ivMiniThumb"
-                        android:layout_width="44dp"
-                        android:layout_height="44dp"
-                        android:layout_marginEnd="6dp"
-                        android:background="@drawable/bg_thumb_rounded"
-                        android:clipToOutline="true"
+                        android:layout_width="1dp"
+                        android:layout_height="1dp"
                         android:contentDescription="Mini Cover"
-                        android:scaleType="centerCrop"
                         android:visibility="gone" />
 
                     <ImageButton
                         android:id="@+id/btnExpandFull"
-                        android:layout_width="40dp"
-                        android:layout_height="40dp"
+                        android:layout_width="42dp"
+                        android:layout_height="42dp"
                         android:background="@drawable/bg_icon_circle"
                         android:contentDescription="展開全螢幕播放器"
-                        android:padding="9dp"
+                        android:padding="10dp"
                         android:scaleType="fitCenter"
                         android:src="@drawable/ic_expand_up"
                         app:tint="@color/fg" />
                 </LinearLayout>
 
+                <!-- Full-Bleed Architectural Album Art Stage -->
                 <FrameLayout
                     android:layout_width="match_parent"
                     android:layout_height="0dp"
                     android:layout_marginVertical="20dp"
                     android:layout_weight="1"
-                    android:background="@drawable/bg_artwork_stage">
+                    android:background="@drawable/bg_artwork_stage"
+                    android:clipToOutline="true"
+                    android:elevation="4dp">
 
                     <ImageView
-                        android:layout_width="96dp"
-                        android:layout_height="96dp"
-                        android:layout_gravity="center"
-                        android:alpha="0.55"
-                        android:contentDescription="Tap to expand"
-                        android:src="@drawable/ic_disc"
-                        app:tint="@color/fg" />
+                        android:id="@+id/ivTabletArtwork"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:contentDescription="Album Cover"
+                        android:scaleType="centerCrop"
+                        android:visibility="gone" />
 
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_gravity="bottom|center_horizontal"
-                        android:layout_marginBottom="16dp"
-                        android:text="點擊展開全螢幕封面 / 波紋視覺化"
-                        android:textColor="@color/fg_muted"
-                        android:textSize="12sp" />
+                    <LinearLayout
+                        android:id="@+id/tabletArtworkFallback"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:gravity="center"
+                        android:orientation="vertical"
+                        android:padding="20dp">
+
+                        <ImageView
+                            android:layout_width="88dp"
+                            android:layout_height="88dp"
+                            android:alpha="0.45"
+                            android:contentDescription="Tap to expand"
+                            android:src="@drawable/ic_disc"
+                            app:tint="@color/fg" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="14dp"
+                            android:letterSpacing="0.06"
+                            android:text="點擊展開沉浸式全螢幕舞台"
+                            android:textColor="@color/fg_muted"
+                            android:textSize="12sp" />
+                    </LinearLayout>
                 </FrameLayout>
 
                 <TextView
@@ -463,7 +489,7 @@
                     android:maxLines="2"
                     android:text="尚未播放曲目"
                     android:textColor="@color/fg"
-                    android:textSize="20sp"
+                    android:textSize="21sp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -473,8 +499,8 @@
                     android:layout_marginTop="6dp"
                     android:ellipsize="end"
                     android:gravity="center"
-                    android:maxLines="2"
-                    android:text="點擊展開單曲全螢幕播放器"
+                    android:maxLines="1"
+                    android:text="點選曲目或匯入音訊即可開始"
                     android:textColor="@color/fg_muted"
                     android:textSize="13sp" />
 
@@ -483,11 +509,17 @@
                     style="?android:attr/progressBarStyleHorizontal"
                     android:layout_width="match_parent"
                     android:layout_height="4dp"
-                    android:layout_marginTop="18dp"
-                    android:layout_marginBottom="18dp"
+                    android:layout_marginTop="16dp"
                     android:max="1000"
                     android:progress="0"
                     android:progressDrawable="@drawable/seekbar_track" />
+
+                <com.wusper.music.LiveAudioMeterView
+                    android:id="@+id/tabletAudioMeter"
+                    android:layout_width="match_parent"
+                    android:layout_height="3.5dp"
+                    android:layout_marginTop="8dp"
+                    android:layout_marginBottom="18dp" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -496,21 +528,34 @@
                     android:orientation="horizontal">
 
                     <ImageButton
+                        android:id="@+id/btnMiniPrev"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:layout_marginEnd="14dp"
+                        android:background="@drawable/bg_icon_circle"
+                        android:contentDescription="上一首"
+                        android:padding="12dp"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/ic_prev"
+                        app:tint="@color/fg" />
+
+                    <ImageButton
                         android:id="@+id/btnMiniPlayPause"
-                        android:layout_width="76dp"
-                        android:layout_height="56dp"
+                        android:layout_width="84dp"
+                        android:layout_height="58dp"
                         android:layout_marginEnd="14dp"
                         android:background="@drawable/bg_pill_primary"
                         android:contentDescription="播放或暫停"
-                        android:padding="15dp"
+                        android:elevation="3dp"
+                        android:padding="16dp"
                         android:scaleType="fitCenter"
                         android:src="@drawable/ic_play"
                         app:tint="@color/accent_fg" />
 
                     <ImageButton
                         android:id="@+id/btnMiniNext"
-                        android:layout_width="50dp"
-                        android:layout_height="50dp"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
                         android:background="@drawable/bg_icon_circle"
                         android:contentDescription="下一首"
                         android:padding="12dp"
@@ -589,12 +634,12 @@
 
             <ImageButton
                 android:id="@+id/btnFullLyrics"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
-                android:layout_marginEnd="6dp"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_marginEnd="8dp"
                 android:background="@drawable/bg_icon_circle"
                 android:contentDescription="同步歌詞"
-                android:padding="9dp"
+                android:padding="10dp"
                 android:scaleType="fitCenter"
                 android:src="@drawable/ic_lyrics"
                 app:tint="@color/fg" />
