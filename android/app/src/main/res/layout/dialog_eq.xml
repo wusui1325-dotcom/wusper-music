@@ -38,7 +38,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="32-bit 浮點母帶 · 10 段 EQ · Apple Music 調音"
+                android:text="純 32-bit Biquad 10 段 EQ · 母帶引擎 · 零爆音"
                 android:textColor="@color/fg_muted"
                 android:textSize="11sp" />
         </LinearLayout>
@@ -200,7 +200,7 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="高頻空氣感與解析 (Air &amp; Clarity)"
+                        android:text="空氣感與類比溫潤 (Air &amp; Warmth)"
                         android:textColor="@color/fg_muted"
                         android:textSize="12sp" />
 
@@ -333,7 +333,7 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="低音增強 (Bass Boost)"
+                        android:text="深沉彈性低音 (Sub-Bass Tightening)"
                         android:textColor="@color/fg_muted"
                         android:textSize="12sp" />
 
@@ -364,7 +364,7 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="空間環繞 (3D Virtualizer)"
+                        android:text="立體聲空間寬度 (M/S Soundstage)"
                         android:textColor="@color/fg_muted"
                         android:textSize="12sp" />
 

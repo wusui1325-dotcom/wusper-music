@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Handler
+import android.os.Looper
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -24,6 +25,8 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlin.math.PI
+import kotlin.math.cos
 
 data class LiveAudioSpec(
     val mimeType: String = "",
@@ -200,6 +203,43 @@ class PlaybackService : MediaSessionService() {
 
     private var mediaSession: MediaSession? = null
     private var studioProcessor: StudioAudioProcessor? = null
+    private val volumeRampHandler = Handler(Looper.getMainLooper())
+    private var volumeRampRunnable: Runnable? = null
+
+    /**
+     * Hardware-level AudioFlinger output volume S-curve ramp (0 -> 1 over 96ms).
+     * Because AudioTrack buffers 100-250ms of PCM ahead of hardware DAC/Bluetooth wake-up,
+     * ramping player.volume directly at AudioFlinger output eliminates DAC/AMP power-on pops.
+     */
+    private fun triggerVolumeAntiPopRamp(player: ExoPlayer) {
+        volumeRampRunnable?.let { volumeRampHandler.removeCallbacks(it) }
+        val totalSteps = 16
+        val stepMs = 6L // 16 * 6ms = 96ms smooth raised-cosine fade-in
+        var step = 0
+        try {
+            player.volume = 0f
+        } catch (_: Exception) {
+            return
+        }
+        val task = object : Runnable {
+            override fun run() {
+                step++
+                val t = (step.toDouble() / totalSteps.toDouble()).coerceIn(0.0, 1.0)
+                val v = (0.5 * (1.0 - cos(PI * t))).toFloat()
+                try {
+                    player.volume = v
+                } catch (_: Exception) {
+                    return
+                }
+                if (step < totalSteps) {
+                    volumeRampHandler.postDelayed(this, stepMs)
+                }
+            }
+        }
+        volumeRampRunnable = task
+        // Hold 24ms at 0.0 volume so AudioTrack / DAC / Bluetooth codec finishes waking cleanly
+        volumeRampHandler.postDelayed(task, 24L)
+    }
 
     private fun updateSpecFromFormat(fmt: Format, sessionId: Int) {
         val mime = (fmt.sampleMimeType ?: "").lowercase()
@@ -239,13 +279,15 @@ class PlaybackService : MediaSessionService() {
         super.onCreate()
         AudioEqEngine.loadPrefs(this)
 
+        // SPATIALIZATION_BEHAVIOR_NEVER prevents Android HAL from hot-switching spatial routing
+        // at track start (a common source of pop/click) while our 32-bit M/S soundstage handles staging.
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-            .setSpatializationBehavior(C.SPATIALIZATION_BEHAVIOR_AUTO)
+            .setSpatializationBehavior(C.SPATIALIZATION_BEHAVIOR_NEVER)
             .build()
 
-        // StudioAudioProcessor: 32-bit float mastering DSP + 18ms anti-pop fade-in & DC blocker
+        // StudioAudioProcessor: 32-bit float 10-band RBJ EQ + mastering DSP + anti-pop pre-roll & fade-in
         val studio = StudioAudioProcessor()
         studioProcessor = studio
         AudioEqEngine.bindStudioProcessor(studio)
@@ -313,14 +355,29 @@ class PlaybackService : MediaSessionService() {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 AudioVisualizerBus.setPlaybackActive(isPlaying)
                 if (isPlaying) {
-                    // Smooth 18ms anti-pop ramp when resuming from pause or starting playback
-                    studioProcessor?.triggerAntiPopFadeIn()
+                    studioProcessor?.triggerAntiPopFadeIn(includePreRoll = false)
+                    triggerVolumeAntiPopRamp(player)
                 }
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                // Prevent start-of-track click/pop on manual or automatic track change
-                studioProcessor?.triggerAntiPopFadeIn()
+                if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+                    studioProcessor?.triggerAntiPopFadeIn(includePreRoll = true)
+                    triggerVolumeAntiPopRamp(player)
+                } else {
+                    studioProcessor?.triggerAntiPopFadeIn(includePreRoll = false)
+                }
+            }
+
+            override fun onPositionDiscontinuity(
+                oldPosition: Player.PositionInfo,
+                newPosition: Player.PositionInfo,
+                reason: Int
+            ) {
+                if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+                    studioProcessor?.triggerAntiPopFadeIn(includePreRoll = false)
+                    triggerVolumeAntiPopRamp(player)
+                }
             }
 
             override fun onAudioSessionIdChanged(audioSessionId: Int) {
@@ -369,6 +426,8 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        volumeRampRunnable?.let { volumeRampHandler.removeCallbacks(it) }
+        volumeRampRunnable = null
         AudioVisualizerBus.setPlaybackActive(false)
         AudioVisualizerBus.clear()
         AudioEqEngine.bindStudioProcessor(null)

@@ -1736,9 +1736,15 @@ class MainActivity : AppCompatActivity() {
                 .build()
         }
 
-        c.setMediaItems(mediaItems, startIndex, 0L)
+        val sameQueue = c.mediaItemCount == mediaItems.size &&
+            (0 until mediaItems.size).all { idx -> c.getMediaItemAt(idx).mediaId == mediaItems[idx].mediaId }
+        if (sameQueue && startIndex in 0 until c.mediaItemCount) {
+            c.seekToDefaultPosition(startIndex)
+        } else {
+            c.setMediaItems(mediaItems, startIndex, 0L)
+            c.prepare()
+        }
         c.repeatMode = if (c.repeatMode == Player.REPEAT_MODE_OFF) Player.REPEAT_MODE_ALL else c.repeatMode
-        c.prepare()
         c.play()
         updateNowPlayingFromController()
         refreshDisplayedTracks()

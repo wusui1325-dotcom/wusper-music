@@ -1,13 +1,17 @@
 package com.wusper.music
 
 import android.content.Context
-import android.media.audiofx.BassBoost
-import android.media.audiofx.Equalizer
-import android.media.audiofx.LoudnessEnhancer
-import android.media.audiofx.Virtualizer
 import kotlin.math.abs
-import kotlin.math.ln
 
+/**
+ * Unified 32-bit Floating-Point Studio Audio & 10-Band EQ Controller.
+ *
+ * All audio processing (10-band RBJ Biquad EQ, Apple Music official curves, Sub-Bass Tightening,
+ * Dynamic Range & Transient Punch, Mid-Side Spatial Soundstage, BS2B Acoustic Crossfeed, Air &
+ * Analog Warmth, Late-Night Lift, and Soft-Clip Limiter) runs natively inside StudioAudioProcessor
+ * in 32-bit float PCM. Android's legacy 5-band hardware AudioEffect classes are intentionally not
+ * attached, eliminating AudioFlinger effect-insertion start-of-track pops and 5-band degradation.
+ */
 object AudioEqEngine {
 
     const val BAND_COUNT = 10
@@ -26,7 +30,7 @@ object AudioEqEngine {
         val name: String,
         val category: String, // "wusper" | "apple"
         val gainsDb: FloatArray,
-        val loudnessGainMb: Int = 0 // Used for Apple Music Late Night dynamic loudness lift
+        val loudnessGainMb: Int = 0 // Used for Apple Music Late Night dynamic lift
     )
 
     val presets = listOf(
@@ -62,12 +66,6 @@ object AudioEqEngine {
         Preset("apple_vocal_booster", "Apple 增強人聲", "apple", floatArrayOf(-1.5f, -3.0f, -3.0f, 1.5f, 3.8f, 3.8f, 3.0f, 1.5f, 0f, -1.5f))
     )
 
-    private var equalizer: Equalizer? = null
-    private var bassBoost: BassBoost? = null
-    @Suppress("DEPRECATION")
-    private var virtualizer: Virtualizer? = null
-    private var loudnessEnhancer: LoudnessEnhancer? = null
-    private var attachedSessionId: Int = 0
     private var prefsLoaded: Boolean = false
 
     @Volatile
@@ -78,23 +76,23 @@ object AudioEqEngine {
     var presetIndex: Int = 0 // -1 = custom
         private set
     val gainsDb = FloatArray(BAND_COUNT) { 0f }
-    var bassBoostStrength: Int = 0 // 0..1000
+    var bassBoostStrength: Int = 0 // 0..1000 -> Sub-Bass Tightening
         private set
-    var virtualizerStrength: Int = 0 // 0..1000
+    var virtualizerStrength: Int = 250 // 0..1000 -> Mid-Side Spatial Soundstage (default 25%)
         private set
     var pitch: Float = 1.0f // 0.50f..2.00f
         private set
     var skipSilence: Boolean = false
         private set
 
-    // 32-bit Floating-Point Studio Mastering DSP parameters
+    // 32-bit Floating-Point Studio Mastering DSP parameters (Golden Mastering Defaults)
     var bitPerfectDirect: Boolean = false
         private set
-    var dynamicRangePercent: Int = 0 // 0..100
+    var dynamicRangePercent: Int = 30 // 0..100 (default 30% transient & dynamic punch)
         private set
     var crossfeedPercent: Int = 0 // 0..100
         private set
-    var airClarityPercent: Int = 0 // 0..100
+    var airClarityPercent: Int = 25 // 0..100 (default 25% air & analog warmth)
         private set
     var softLimiterEnabled: Boolean = true
         private set
@@ -106,11 +104,18 @@ object AudioEqEngine {
 
     private fun syncStudioProcessor() {
         val p = studioProcessorRef ?: return
+        p.masterEnabled = enabled
         p.bitPerfectDirect = bitPerfectDirect
-        p.dynamicRangeAmount = if (enabled && !bitPerfectDirect) (dynamicRangePercent / 100f) else 0f
-        p.crossfeedAmount = if (enabled && !bitPerfectDirect) (crossfeedPercent / 100f) else 0f
-        p.airClarityAmount = if (enabled && !bitPerfectDirect) (airClarityPercent / 100f) else 0f
-        p.softLimiterEnabled = !bitPerfectDirect && softLimiterEnabled
+        p.dynamicRangeAmount = dynamicRangePercent / 100f
+        p.stereoWidthAmount = virtualizerStrength / 1000f
+        p.crossfeedAmount = crossfeedPercent / 100f
+        p.airClarityAmount = airClarityPercent / 100f
+        p.subBassAmount = bassBoostStrength / 1000f
+        val lnMb = presets.getOrNull(presetIndex)?.loudnessGainMb ?: 0
+        p.lateNightLift = if (lnMb > 0) (lnMb / 400f).coerceIn(0f, 1f) else 0f
+        p.softLimiterEnabled = softLimiterEnabled
+        p.updateEqGains(gainsDb)
+        p.markCoeffsDirty()
     }
 
     fun loadPrefs(context: Context, force: Boolean = false) {
@@ -139,15 +144,28 @@ object AudioEqEngine {
             }
         }
         bassBoostStrength = prefs.getInt("dsp_bass_boost", 0).coerceIn(0, 1000)
-        virtualizerStrength = prefs.getInt("dsp_virtualizer", 0).coerceIn(0, 1000)
         pitch = prefs.getFloat("dsp_pitch", 1.0f).coerceIn(0.5f, 2.0f)
         skipSilence = prefs.getBoolean("dsp_skip_silence", false)
 
-        bitPerfectDirect = prefs.getBoolean("studio_bit_perfect", false)
-        dynamicRangePercent = prefs.getInt("studio_dynamic_range", 0).coerceIn(0, 100)
-        crossfeedPercent = prefs.getInt("studio_crossfeed", 0).coerceIn(0, 100)
-        airClarityPercent = prefs.getInt("studio_air_clarity", 0).coerceIn(0, 100)
-        softLimiterEnabled = prefs.getBoolean("studio_soft_limiter", true)
+        val migratedV2 = prefs.getBoolean("studio_dsp_profile_v2", false)
+        if (!migratedV2) {
+            // Apply Golden Studio Mastering defaults on first v1.8.0 launch so fidelity lift is immediate
+            bitPerfectDirect = false
+            dynamicRangePercent = 30
+            virtualizerStrength = prefs.getInt("dsp_virtualizer", 0).coerceAtLeast(250).coerceIn(0, 1000)
+            crossfeedPercent = prefs.getInt("studio_crossfeed", 0).coerceIn(0, 100)
+            airClarityPercent = 25
+            softLimiterEnabled = true
+            prefs.edit().putBoolean("studio_dsp_profile_v2", true).apply()
+            savePrefs(context)
+        } else {
+            bitPerfectDirect = prefs.getBoolean("studio_bit_perfect", false)
+            dynamicRangePercent = prefs.getInt("studio_dynamic_range", 30).coerceIn(0, 100)
+            virtualizerStrength = prefs.getInt("dsp_virtualizer", 250).coerceIn(0, 1000)
+            crossfeedPercent = prefs.getInt("studio_crossfeed", 0).coerceIn(0, 100)
+            airClarityPercent = prefs.getInt("studio_air_clarity", 25).coerceIn(0, 100)
+            softLimiterEnabled = prefs.getBoolean("studio_soft_limiter", true)
+        }
 
         prefsLoaded = true
         syncStudioProcessor()
@@ -170,20 +188,15 @@ object AudioEqEngine {
         editor.putInt("studio_crossfeed", crossfeedPercent)
         editor.putInt("studio_air_clarity", airClarityPercent)
         editor.putBoolean("studio_soft_limiter", softLimiterEnabled)
+        editor.putBoolean("studio_dsp_profile_v2", true)
         editor.apply()
     }
 
     fun attachToSession(context: Context, audioSessionId: Int) {
-        if (audioSessionId <= 0) return
         loadPrefs(context)
-        if (attachedSessionId != audioSessionId) {
-            release()
-            attachedSessionId = audioSessionId
-        }
-        // Lazy instantiation in applyToHardware() avoids attaching idle AudioEffects at
-        // track start, preventing AudioFlinger start-of-track pop/click artifacts.
+        // Intentionally do NOT attach Android legacy hardware AudioEffects (Equalizer / BassBoost /
+        // Virtualizer / LoudnessEnhancer) to avoid AudioFlinger routing pops and 5-band degradation.
         syncStudioProcessor()
-        applyToHardware()
     }
 
     fun setEnabled(context: Context, on: Boolean) {
@@ -191,14 +204,12 @@ object AudioEqEngine {
         if (on) bitPerfectDirect = false
         savePrefs(context)
         syncStudioProcessor()
-        applyToHardware()
     }
 
     fun setBitPerfectDirect(context: Context, on: Boolean) {
         bitPerfectDirect = on
         savePrefs(context)
         syncStudioProcessor()
-        applyToHardware()
     }
 
     fun setDynamicRange(context: Context, percent: Int) {
@@ -209,7 +220,6 @@ object AudioEqEngine {
         }
         savePrefs(context)
         syncStudioProcessor()
-        applyToHardware()
     }
 
     fun setCrossfeed(context: Context, percent: Int) {
@@ -220,7 +230,6 @@ object AudioEqEngine {
         }
         savePrefs(context)
         syncStudioProcessor()
-        applyToHardware()
     }
 
     fun setAirClarity(context: Context, percent: Int) {
@@ -231,7 +240,6 @@ object AudioEqEngine {
         }
         savePrefs(context)
         syncStudioProcessor()
-        applyToHardware()
     }
 
     fun setSoftLimiter(context: Context, on: Boolean) {
@@ -248,7 +256,6 @@ object AudioEqEngine {
         for (i in 0 until BAND_COUNT) gainsDb[i] = p.gainsDb[i]
         savePrefs(context)
         syncStudioProcessor()
-        applyToHardware()
     }
 
     fun setBandGainDb(context: Context, bandIdx: Int, gainDb: Float) {
@@ -259,7 +266,6 @@ object AudioEqEngine {
         bitPerfectDirect = false
         savePrefs(context)
         syncStudioProcessor()
-        applyToHardware()
     }
 
     fun setBassBoost(context: Context, strength: Int) {
@@ -270,7 +276,6 @@ object AudioEqEngine {
         }
         savePrefs(context)
         syncStudioProcessor()
-        applyToHardware()
     }
 
     fun setVirtualizer(context: Context, strength: Int) {
@@ -281,7 +286,6 @@ object AudioEqEngine {
         }
         savePrefs(context)
         syncStudioProcessor()
-        applyToHardware()
     }
 
     fun setPitch(context: Context, value: Float) {
@@ -309,14 +313,13 @@ object AudioEqEngine {
         softLimiterEnabled = true
         savePrefs(context)
         syncStudioProcessor()
-        applyToHardware()
     }
 
     fun currentLabel(): String {
         if (bitPerfectDirect) return "位元直通"
         if (!enabled) return "EQ 關閉"
         val p = presets.getOrNull(presetIndex)
-        val hasStudio = dynamicRangePercent > 0 || crossfeedPercent > 0 || airClarityPercent > 0
+        val hasStudio = dynamicRangePercent > 0 || crossfeedPercent > 0 || airClarityPercent > 0 || virtualizerStrength > 0
         return if (p != null) {
             when {
                 p.id == "flat" && hasStudio -> "母帶增強"
@@ -337,118 +340,7 @@ object AudioEqEngine {
             abs(pitch - 1.0f) > 0.01f || skipSilence
     }
 
-    /**
-     * Log-frequency interpolation from our 10-band octave curve (32Hz..16kHz)
-     * to any Android hardware equalizer band's actual center frequency.
-     */
-    private fun interpolateGainAtHz(freqHz: Float): Float {
-        if (freqHz <= bandFreqsHz.first()) return gainsDb.first()
-        if (freqHz >= bandFreqsHz.last()) return gainsDb.last()
-        val logF = ln(freqHz.toDouble())
-        for (i in 0 until BAND_COUNT - 1) {
-            val f0 = bandFreqsHz[i]
-            val f1 = bandFreqsHz[i + 1]
-            if (freqHz in f0..f1) {
-                val l0 = ln(f0.toDouble())
-                val l1 = ln(f1.toDouble())
-                val t = ((logF - l0) / (l1 - l0)).toFloat().coerceIn(0f, 1f)
-                return gainsDb[i] * (1f - t) + gainsDb[i + 1] * t
-            }
-        }
-        return 0f
-    }
-
-    @Suppress("DEPRECATION")
-    private fun applyToHardware() {
-        val sid = attachedSessionId
-        val activeMaster = enabled && !bitPerfectDirect
-
-        // 1. Equalizer (lazy create, configure-before-enable to eliminate pop)
-        val hasEqCurve = activeMaster && gainsDb.any { abs(it) > 0.05f }
-        if (hasEqCurve && equalizer == null && sid > 0) {
-            try { equalizer = Equalizer(0, sid) } catch (_: Exception) { equalizer = null }
-        }
-        equalizer?.let { eq ->
-            try {
-                if (hasEqCurve) {
-                    val numBands = eq.numberOfBands.toInt().coerceAtLeast(0)
-                    if (numBands > 0) {
-                        val range = eq.bandLevelRange
-                        val minMb = range[0].toInt()
-                        val maxMb = range[1].toInt()
-                        for (b in 0 until numBands) {
-                            val centerHz = (eq.getCenterFreq(b.toShort()) / 1000f).coerceAtLeast(20f)
-                            val interpDb = interpolateGainAtHz(centerHz)
-                            val targetMb = (interpDb * 100f).toInt().coerceIn(minMb, maxMb)
-                            eq.setBandLevel(b.toShort(), targetMb.toShort())
-                        }
-                    }
-                    if (!eq.enabled) eq.enabled = true
-                } else {
-                    if (eq.enabled) eq.enabled = false
-                }
-            } catch (_: Exception) {}
-        }
-
-        // 2. BassBoost (lazy create, configure-before-enable)
-        val bbActive = activeMaster && bassBoostStrength > 0
-        if (bbActive && bassBoost == null && sid > 0) {
-            try { bassBoost = BassBoost(0, sid) } catch (_: Exception) { bassBoost = null }
-        }
-        bassBoost?.let { bb ->
-            try {
-                if (bbActive) {
-                    if (bb.strengthSupported) bb.setStrength(bassBoostStrength.toShort())
-                    if (!bb.enabled) bb.enabled = true
-                } else {
-                    if (bb.enabled) bb.enabled = false
-                }
-            } catch (_: Exception) {}
-        }
-
-        // 3. Virtualizer (lazy create, configure-before-enable)
-        val virtActive = activeMaster && virtualizerStrength > 0
-        if (virtActive && virtualizer == null && sid > 0) {
-            try { virtualizer = Virtualizer(0, sid) } catch (_: Exception) { virtualizer = null }
-        }
-        virtualizer?.let { virt ->
-            try {
-                if (virtActive) {
-                    if (virt.strengthSupported) virt.setStrength(virtualizerStrength.toShort())
-                    if (!virt.enabled) virt.enabled = true
-                } else {
-                    if (virt.enabled) virt.enabled = false
-                }
-            } catch (_: Exception) {}
-        }
-
-        // 4. LoudnessEnhancer (lazy create, configure-before-enable)
-        val targetLoudnessMb = if (activeMaster) (presets.getOrNull(presetIndex)?.loudnessGainMb ?: 0) else 0
-        val leActive = targetLoudnessMb > 0
-        if (leActive && loudnessEnhancer == null && sid > 0) {
-            try { loudnessEnhancer = LoudnessEnhancer(sid) } catch (_: Exception) { loudnessEnhancer = null }
-        }
-        loudnessEnhancer?.let { le ->
-            try {
-                if (leActive) {
-                    le.setTargetGain(targetLoudnessMb)
-                    if (!le.enabled) le.enabled = true
-                } else {
-                    if (le.enabled) le.enabled = false
-                }
-            } catch (_: Exception) {}
-        }
-    }
-
     fun release() {
-        try { equalizer?.release() } catch (_: Exception) {}
-        try { bassBoost?.release() } catch (_: Exception) {}
-        try { virtualizer?.release() } catch (_: Exception) {}
-        try { loudnessEnhancer?.release() } catch (_: Exception) {}
-        equalizer = null
-        bassBoost = null
-        virtualizer = null
-        loudnessEnhancer = null
-        attachedSessionId = 0
+        // Nothing to release in system AudioFlinger; StudioAudioProcessor lifecycle is owned by PlaybackService.
     }
 }
