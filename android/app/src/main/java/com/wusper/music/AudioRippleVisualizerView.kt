@@ -35,6 +35,7 @@ class AudioRippleVisualizerView @JvmOverloads constructor(
     var bitrateTextProvider: () -> String = { "" }
 
     private var active = false
+    private var consumerRegistered = false
     private var trailBitmap: Bitmap? = null
     private var trailCanvas: Canvas? = null
     private var lastBgColor: Int = 0
@@ -100,14 +101,38 @@ class AudioRippleVisualizerView @JvmOverloads constructor(
         active = on
         removeCallbacks(tickRunnable)
         if (on) {
+            if (!consumerRegistered) {
+                AudioVisualizerBus.registerConsumer()
+                consumerRegistered = true
+            }
+            if (trailBitmap == null && width > 0 && height > 0) {
+                trailBitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                trailCanvas = Canvas(trailBitmap!!)
+                val bgColor = ContextCompat.getColor(context, R.color.surface_2)
+                lastBgColor = bgColor
+                trailCanvas?.drawColor(bgColor)
+            }
             lastFrameMs = SystemClock.uptimeMillis()
             postOnAnimation(tickRunnable)
+        } else {
+            if (consumerRegistered) {
+                AudioVisualizerBus.unregisterConsumer()
+                consumerRegistered = false
+            }
+            // Free offscreen trail bitmap memory when backgrounded or in cover-art mode
+            trailBitmap?.recycle()
+            trailBitmap = null
+            trailCanvas = null
         }
     }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         if (active) {
+            if (!consumerRegistered) {
+                AudioVisualizerBus.registerConsumer()
+                consumerRegistered = true
+            }
             removeCallbacks(tickRunnable)
             postOnAnimation(tickRunnable)
         }
@@ -115,6 +140,11 @@ class AudioRippleVisualizerView @JvmOverloads constructor(
 
     override fun onDetachedFromWindow() {
         removeCallbacks(tickRunnable)
+        if (consumerRegistered) {
+            AudioVisualizerBus.unregisterConsumer()
+            consumerRegistered = false
+        }
+        active = false
         trailBitmap?.recycle()
         trailBitmap = null
         trailCanvas = null
@@ -124,7 +154,7 @@ class AudioRippleVisualizerView @JvmOverloads constructor(
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         trailBitmap?.recycle()
-        if (w > 0 && h > 0) {
+        if (active && w > 0 && h > 0) {
             trailBitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             trailCanvas = Canvas(trailBitmap!!)
             val bgColor = ContextCompat.getColor(context, R.color.surface_2)

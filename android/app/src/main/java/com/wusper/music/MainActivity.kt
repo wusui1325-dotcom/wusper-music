@@ -142,14 +142,35 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private var isActivityStarted = false
+
+    private fun shouldRunProgressLoop(): Boolean {
+        if (!isActivityStarted) return false
+        return (controller?.isPlaying == true) || sleepEndAtMs > 0L || activeLyricsDialogUpdater != null
+    }
+
+    private fun syncProgressLoop() {
+        progressHandler.removeCallbacks(progressRunnable)
+        if (shouldRunProgressLoop()) {
+            progressHandler.post(progressRunnable)
+        }
+    }
+
     private val progressRunnable = object : Runnable {
         override fun run() {
+            if (!shouldRunProgressLoop()) return
             updateProgressUi()
             checkAbLoop()
             checkSleepTimer()
             updateQualityDisplay()
             activeLyricsDialogUpdater?.invoke()
-            progressHandler.postDelayed(this, 350L)
+            syncProgressLoop()
+            val delayMs = if (activeLyricsDialogUpdater != null || (loopPointAMs >= 0L && loopPointBMs > loopPointAMs)) {
+                250L
+            } else {
+                500L
+            }
+            progressHandler.postDelayed(this, delayMs)
         }
     }
 
@@ -157,6 +178,7 @@ class MainActivity : AppCompatActivity() {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             updatePlayPauseIcons(isPlaying)
             updateQualityDisplay()
+            syncProgressLoop()
         }
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             clearAbLoop(silent = true)
@@ -250,6 +272,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
+        isActivityStarted = true
         val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
         controllerFuture = MediaController.Builder(this, token).buildAsync()
         controllerFuture?.addListener({
@@ -260,8 +283,9 @@ class MainActivity : AppCompatActivity() {
             binding.btnFullShuffle.isSelected = controller?.shuffleModeEnabled == true
             updateRepeatUi(controller?.repeatMode ?: Player.REPEAT_MODE_ALL)
             updateQualityDisplay()
+            syncProgressLoop()
         }, MoreExecutors.directExecutor())
-        progressHandler.post(progressRunnable)
+        syncProgressLoop()
         if (isFullPlayerOpen) {
             binding.fullAudioMeter.setMeterActive(true)
             if (isVisualizerMode) binding.fullRippleVisualizer.setVisualizerActive(true)
@@ -269,6 +293,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
+        isActivityStarted = false
         binding.fullRippleVisualizer.setVisualizerActive(false)
         binding.fullAudioMeter.setMeterActive(false)
         progressHandler.removeCallbacks(progressRunnable)
@@ -544,6 +569,7 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, "已取消睡眠定時", Toast.LENGTH_SHORT).show()
             } else {
                 sleepEndAtMs = System.currentTimeMillis() + mins * 60_000L
+                syncProgressLoop()
                 binding.btnFullTimer.text = "${mins}m"
                 binding.btnFullTimer.isSelected = true
                 Toast.makeText(this, "將於 $mins 分鐘後自動暫停", Toast.LENGTH_SHORT).show()
@@ -838,7 +864,7 @@ class MainActivity : AppCompatActivity() {
         val fgColor = ContextCompat.getColor(this, R.color.fg)
         val mutedColor = ContextCompat.getColor(this, R.color.fg_muted)
 
-        dialog.setOnDismissListener { activeLyricsDialogUpdater = null }
+        dialog.setOnDismissListener { activeLyricsDialogUpdater = null; syncProgressLoop() }
         dialog.show()
         val dm = resources.displayMetrics
         dialog.window?.setLayout(
@@ -1300,18 +1326,19 @@ class MainActivity : AppCompatActivity() {
 
         val btnToggle = view.findViewById<TextView>(R.id.btnEqMasterToggle)
         val presetContainer = view.findViewById<LinearLayout>(R.id.eqPresetRow)
+        val applePresetContainer = view.findViewById<LinearLayout>(R.id.eqApplePresetRow)
         val bandContainer = view.findViewById<LinearLayout>(R.id.eqBandsContainer)
         val btnReset = view.findViewById<TextView>(R.id.btnEqReset)
         val btnDone = view.findViewById<TextView>(R.id.btnEqDone)
 
-        val presetViews = mutableListOf<TextView>()
+        val presetViews = mutableListOf<Pair<Int, TextView>>()
         val sliders = mutableListOf<SeekBar>()
         val valLabels = mutableListOf<TextView>()
 
         fun syncDialogUi() {
             btnToggle.text = if (AudioEqEngine.enabled) "開啟" else "關閉"
             btnToggle.isSelected = AudioEqEngine.enabled
-            presetViews.forEachIndexed { idx, tv -> tv.isSelected = AudioEqEngine.presetIndex == idx }
+            presetViews.forEach { (idx, tv) -> tv.isSelected = AudioEqEngine.presetIndex == idx }
             sliders.forEachIndexed { idx, sb ->
                 val g = AudioEqEngine.gainsDb[idx]
                 sb.progress = ((g + 12f) * 2f).toInt().coerceIn(0, 48)
@@ -1320,24 +1347,29 @@ class MainActivity : AppCompatActivity() {
             updateEqButtonUi()
         }
 
+        val dpPx = resources.displayMetrics.density
         AudioEqEngine.presets.forEachIndexed { idx, preset ->
             val pill = TextView(this).apply {
-                text = preset.name
+                text = if (preset.category == "apple") preset.name.removePrefix("Apple ") else preset.name
                 textSize = 12f
-                setPadding(28, 14, 28, 14)
+                setPadding((14 * dpPx).toInt(), (7 * dpPx).toInt(), (14 * dpPx).toInt(), (7 * dpPx).toInt())
                 setBackgroundResource(R.drawable.bg_pill_selectable)
                 setTextColor(ContextCompat.getColorStateList(this@MainActivity, R.color.selector_pill_text))
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { marginEnd = 14 }
+                ).apply { marginEnd = (8 * dpPx).toInt() }
                 setOnClickListener {
                     AudioEqEngine.applyPreset(this@MainActivity, idx)
                     syncDialogUi()
                 }
             }
-            presetViews.add(pill)
-            presetContainer.addView(pill)
+            presetViews.add(idx to pill)
+            if (preset.category == "apple") {
+                applePresetContainer.addView(pill)
+            } else {
+                presetContainer.addView(pill)
+            }
         }
 
         AudioEqEngine.bandLabels.forEachIndexed { idx, freqLabel ->
@@ -1354,7 +1386,7 @@ class MainActivity : AppCompatActivity() {
                         val db = (progress / 2f) - 12f
                         AudioEqEngine.setBandGainDb(this@MainActivity, idx, db)
                         tvVal.text = String.format("%+.1f dB", db)
-                        presetViews.forEach { it.isSelected = false }
+                        presetViews.forEach { (_, tv) -> tv.isSelected = false }
                         btnToggle.text = "開啟"
                         btnToggle.isSelected = true
                         updateEqButtonUi()

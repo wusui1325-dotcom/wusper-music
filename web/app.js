@@ -338,19 +338,47 @@
 
   const SPEEDS = [1.0, 1.25, 1.5, 2.0, 0.75];
   const EQ_BANDS = [
-    { freq: 60, label: '60 Hz', type: 'lowshelf' },
-    { freq: 230, label: '230 Hz', type: 'peaking' },
-    { freq: 910, label: '910 Hz', type: 'peaking' },
-    { freq: 3600, label: '3.6 kHz', type: 'peaking' },
-    { freq: 14000, label: '14 kHz', type: 'highshelf' }
+    { freq: 32, label: '32 Hz', type: 'lowshelf' },
+    { freq: 64, label: '64 Hz', type: 'peaking' },
+    { freq: 125, label: '125 Hz', type: 'peaking' },
+    { freq: 250, label: '250 Hz', type: 'peaking' },
+    { freq: 500, label: '500 Hz', type: 'peaking' },
+    { freq: 1000, label: '1 kHz', type: 'peaking' },
+    { freq: 2000, label: '2 kHz', type: 'peaking' },
+    { freq: 4000, label: '4 kHz', type: 'peaking' },
+    { freq: 8000, label: '8 kHz', type: 'peaking' },
+    { freq: 16000, label: '16 kHz', type: 'highshelf' }
   ];
   const EQ_PRESETS = [
-    { id: 'flat', name: '原音', gains: [0, 0, 0, 0, 0] },
-    { id: 'bass', name: '重低音', gains: [6, 4, 0, 1, 2] },
-    { id: 'vocal', name: '人聲', gains: [-2, 1, 5, 3, 1] },
-    { id: 'crisp', name: '清澈', gains: [1, 0, 2, 4, 6] },
-    { id: 'spatial', name: '劇院', gains: [4, 2, -1, 3, 5] },
-    { id: 'night', name: '夜間', gains: [-3, 2, 3, 1, -2] }
+    // Wusper 精選調音
+    { id: 'flat', name: '原音 (Flat)', category: 'wusper', gains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+    { id: 'bass', name: '重低音', category: 'wusper', gains: [5.5, 6.0, 4.5, 2.5, 0.5, 0, 0.5, 1.0, 1.5, 2.0] },
+    { id: 'vocal', name: '人聲', category: 'wusper', gains: [-2.0, -1.5, -0.5, 1.0, 3.5, 5.0, 4.0, 2.5, 1.0, 0.5] },
+    { id: 'crisp', name: '清澈', category: 'wusper', gains: [0.5, 1.0, 0.5, 0, 0.5, 2.0, 3.0, 4.0, 5.0, 6.0] },
+    { id: 'spatial', name: '空間劇院', category: 'wusper', gains: [4.0, 3.5, 2.0, 0.5, -1.0, -0.5, 1.5, 3.0, 4.5, 5.0] },
+    // Apple Music 官方 10 段調音 (32Hz – 16kHz)
+    { id: 'apple_acoustic', name: 'Apple 原聲', shortName: '原聲', category: 'apple', gains: [5.0, 4.9, 4.0, 1.1, 2.2, 1.8, 3.5, 4.1, 3.6, 2.2] },
+    { id: 'apple_bass_booster', name: 'Apple 增強低音', shortName: '增強低音', category: 'apple', gains: [5.5, 4.3, 3.5, 2.5, 1.3, 0, 0, 0, 0, 0] },
+    { id: 'apple_bass_reducer', name: 'Apple 減少低音', shortName: '減少低音', category: 'apple', gains: [-5.5, -4.3, -3.5, -2.5, -1.3, 0, 0, 0, 0, 0] },
+    { id: 'apple_classical', name: 'Apple 古典', shortName: '古典', category: 'apple', gains: [4.8, 3.8, 3.0, 2.5, -1.5, -1.5, 0, 2.3, 3.3, 3.8] },
+    { id: 'apple_dance', name: 'Apple 舞曲', shortName: '舞曲', category: 'apple', gains: [3.6, 6.6, 5.0, 0, 1.9, 3.7, 5.2, 4.5, 3.6, 0] },
+    { id: 'apple_deep', name: 'Apple 深沉', shortName: '深沉', category: 'apple', gains: [5.0, 3.6, 1.8, 1.0, 2.9, 2.5, 1.5, -2.2, -3.6, -4.6] },
+    { id: 'apple_electronic', name: 'Apple 電子', shortName: '電子', category: 'apple', gains: [4.3, 3.8, 1.2, 0, -2.2, 2.3, 0.9, 1.3, 4.0, 4.8] },
+    { id: 'apple_hiphop', name: 'Apple 嘻哈', shortName: '嘻哈', category: 'apple', gains: [5.0, 4.3, 1.5, 3.0, -1.0, -1.0, 1.5, -0.5, 2.0, 3.0] },
+    { id: 'apple_jazz', name: 'Apple 爵士', shortName: '爵士', category: 'apple', gains: [4.0, 3.0, 1.5, 2.3, -1.5, -1.5, 0, 1.5, 3.0, 3.8] },
+    { id: 'apple_latin', name: 'Apple 拉丁', shortName: '拉丁', category: 'apple', gains: [4.5, 3.0, 0, 0, -1.5, -1.5, -1.5, 0, 3.0, 4.5] },
+    { id: 'apple_late_night', name: 'Apple 深夜', shortName: '深夜 (動態壓縮)', category: 'apple', gains: [1.5, 1.0, 0.5, 1.0, 2.0, 2.5, 2.0, 1.0, 0, -1.0], lateNightComp: true },
+    { id: 'apple_loudness', name: 'Apple 響度', shortName: '響度', category: 'apple', gains: [6.0, 4.0, 0, 0, -2.0, 0, -1.0, -5.0, 5.0, 1.0] },
+    { id: 'apple_lounge', name: 'Apple 沙發音樂', shortName: '沙發音樂', category: 'apple', gains: [-3.0, -1.5, -0.5, 1.5, 4.0, 2.5, 0, -1.5, 2.0, 1.0] },
+    { id: 'apple_piano', name: 'Apple 鋼琴', shortName: '鋼琴', category: 'apple', gains: [3.0, 2.0, 0, 2.5, 3.0, 1.5, 3.5, 4.5, 3.0, 3.5] },
+    { id: 'apple_pop', name: 'Apple 流行', shortName: '流行', category: 'apple', gains: [-1.5, -1.0, 0, 2.0, 4.0, 4.0, 2.0, 0, -1.0, -1.5] },
+    { id: 'apple_rnb', name: 'Apple R&B', shortName: 'R&B', category: 'apple', gains: [2.6, 6.9, 5.7, 1.3, -2.2, -1.5, 2.3, 2.7, 3.0, 3.8] },
+    { id: 'apple_rock', name: 'Apple 搖滾', shortName: '搖滾', category: 'apple', gains: [5.0, 4.0, 3.0, 1.5, -0.5, -1.0, 0.5, 2.5, 3.5, 4.5] },
+    { id: 'apple_small_speakers', name: 'Apple 小型揚聲器', shortName: '小型揚聲器', category: 'apple', gains: [5.5, 4.3, 3.5, 2.5, 1.3, 0, -1.3, -2.5, -3.5, -4.3] },
+    { id: 'apple_spoken_word', name: 'Apple 人聲朗讀', shortName: '人聲朗讀', category: 'apple', gains: [-3.5, -0.5, 0, 0.7, 3.5, 4.6, 4.8, 4.3, 2.5, 0] },
+    { id: 'apple_treble_booster', name: 'Apple 增強高音', shortName: '增強高音', category: 'apple', gains: [0, 0, 0, 0, 0, 1.3, 2.5, 3.5, 4.3, 5.5] },
+    { id: 'apple_treble_reducer', name: 'Apple 減少高音', shortName: '減少高音', category: 'apple', gains: [0, 0, 0, 0, 0, -1.3, -2.5, -3.5, -4.3, -5.5] },
+    { id: 'apple_vocal_booster', name: 'Apple 增強人聲', shortName: '增強人聲', category: 'apple', gains: [-1.5, -3.0, -3.0, 1.5, 3.8, 3.8, 3.0, 1.5, 0, -1.5] }
   ];
   const TIMERS = [0, 15, 30, 60];
   const SORT_MODES = [
@@ -380,7 +408,11 @@
     speedIdx: prefs.speedIdx || 0,
     eqEnabled: prefs.eqEnabled !== undefined ? !!prefs.eqEnabled : true,
     eqPreset: prefs.eqPreset || 'flat',
-    eqGains: Array.isArray(prefs.eqGains) && prefs.eqGains.length === 5 ? [...prefs.eqGains] : [0, 0, 0, 0, 0],
+    eqGains: Array.isArray(prefs.eqGains) && prefs.eqGains.length === 10
+      ? [...prefs.eqGains]
+      : (Array.isArray(prefs.eqGains) && prefs.eqGains.length === 5
+        ? prefs.eqGains.flatMap((v) => [v, v])
+        : [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
     timerIdx: 0,
     timerEndAt: 0,
     sortMode: prefs.sortMode || 'newest',
@@ -410,11 +442,14 @@
   const fullCanvas = $('fullRippleCanvas');
   const fullCtx = fullCanvas.getContext('2d');
 
-  // --- Web Audio API (5-Band EQ + 4096-FFT Analyser) ---
+  // --- Web Audio API (10-Band EQ + Preamp Headroom + Late Night Compressor + Analyser) ---
   let audioCtx = null;
   let analyser = null;
+  let preampGain = null;
+  let lateNightComp = null;
   let eqFilters = [];
   let freqData = null;
+  let idleSuspendTimer = null;
 
   function syncAnalyserSettings() {
     if (!analyser) return;
@@ -427,6 +462,7 @@
   }
 
   function ensureAudioGraph() {
+    if (idleSuspendTimer) { clearTimeout(idleSuspendTimer); idleSuspendTimer = null; }
     if (audioCtx) {
       if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
       syncAnalyserSettings();
@@ -437,35 +473,73 @@
     try {
       audioCtx = new AC();
       const src = audioCtx.createMediaElementSource(audio);
+      preampGain = audioCtx.createGain();
+      preampGain.gain.value = 1.0;
+
       eqFilters = EQ_BANDS.map((b) => {
         const f = audioCtx.createBiquadFilter();
         f.type = b.type;
         f.frequency.value = b.freq;
-        f.Q.value = 1.0;
+        f.Q.value = b.type === 'peaking' ? 1.41 : 0.71;
         f.gain.value = 0;
         return f;
       });
+
+      lateNightComp = audioCtx.createDynamicsCompressor();
+      lateNightComp.threshold.value = 0;
+      lateNightComp.knee.value = 0;
+      lateNightComp.ratio.value = 1;
+      lateNightComp.attack.value = 0.01;
+      lateNightComp.release.value = 0.18;
+
       analyser = audioCtx.createAnalyser();
       syncAnalyserSettings();
       freqData = new Uint8Array(analyser.frequencyBinCount);
 
       let node = src;
+      node.connect(preampGain);
+      node = preampGain;
       for (const f of eqFilters) { node.connect(f); node = f; }
-      node.connect(analyser);
+      node.connect(lateNightComp);
+      lateNightComp.connect(analyser);
       analyser.connect(audioCtx.destination);
       applyEqGains();
     } catch {}
   }
 
   function applyEqGains() {
-    if (eqFilters.length === 5) {
-      eqFilters.forEach((f, i) => {
-        f.gain.value = state.eqEnabled ? (state.eqGains[i] || 0) : 0;
-      });
-    }
-    const isActive = state.eqEnabled && state.eqGains.some((g) => Math.abs(g) > 0.05);
     const presetObj = EQ_PRESETS.find((p) => p.id === state.eqPreset);
-    const label = !state.eqEnabled ? 'EQ 關閉' : (presetObj ? `EQ ${presetObj.name}` : 'EQ 自訂');
+    const useLateNight = !!(state.eqEnabled && presetObj?.lateNightComp);
+
+    if (eqFilters.length === EQ_BANDS.length) {
+      let maxBoost = 0;
+      eqFilters.forEach((f, i) => {
+        const g = state.eqEnabled ? (state.eqGains[i] || 0) : 0;
+        f.gain.value = g;
+        if (g > maxBoost) maxBoost = g;
+      });
+      if (preampGain) {
+        // Gentle automatic headroom protection when presets boost heavily (> +3 dB)
+        const cutDb = maxBoost > 3 ? -Math.min(5.5, (maxBoost - 2.5) * 0.6) : 0;
+        preampGain.gain.value = Math.pow(10, cutDb / 20);
+      }
+      if (lateNightComp) {
+        if (useLateNight) {
+          lateNightComp.threshold.value = -24;
+          lateNightComp.knee.value = 18;
+          lateNightComp.ratio.value = 6;
+        } else {
+          lateNightComp.threshold.value = 0;
+          lateNightComp.knee.value = 0;
+          lateNightComp.ratio.value = 1;
+        }
+      }
+    }
+
+    const isActive = state.eqEnabled && (state.eqGains.some((g) => Math.abs(g) > 0.05) || useLateNight);
+    const label = !state.eqEnabled
+      ? 'EQ 關閉'
+      : (presetObj ? (presetObj.id === 'flat' ? 'EQ 原音' : presetObj.name) : 'EQ 自訂');
     $('eqLabel').textContent = label;
     $('fullEqLabel').textContent = label;
     $('btnEq').classList.toggle('active', isActive);
@@ -473,6 +547,10 @@
     $('btnFullEqTop').classList.toggle('active', isActive);
     $('eqToggleLabel').textContent = state.eqEnabled ? '開啟' : '關閉';
     $('btnEqToggle').classList.toggle('primary', state.eqEnabled);
+    const hintEl = $('eqDspHint');
+    if (hintEl) {
+      hintEl.textContent = useLateNight ? '已啟用動態範圍壓縮 (Late Night)' : '自動防破音電平保護';
+    }
   }
 
   // --- Visualizers (Mini Bar + Full-Screen Audio-Reactive Ripple with 14 params) ---
@@ -747,14 +825,59 @@
     }
   }
 
+  let vizRafId = null;
+
+  function shouldAnimateVisualizers() {
+    return !document.hidden && !audio.paused;
+  }
+
+  function renderIdleVisualizerOnce() {
+    if (document.hidden) return;
+    if (!state.isFullOpen) {
+      drawMiniVisualizer();
+    } else if (state.fullStageMode === 'ripple') {
+      drawFullRippleVisualizer(performance.now());
+    }
+  }
+
+  function startVisualizerLoop() {
+    if (vizRafId !== null || !shouldAnimateVisualizers()) return;
+    vizRafId = renderIdleVisualizerOnce();
+  }
+
+  function stopVisualizerLoop() {
+    if (vizRafId !== null) {
+      cancelAnimationFrame(vizRafId);
+      vizRafId = null;
+    }
+  }
+
   function animateVisualizers(now) {
-    requestAnimationFrame(animateVisualizers);
-    if (analyser && !audio.paused && freqData) {
+    vizRafId = null;
+    if (!shouldAnimateVisualizers()) {
+      renderIdleVisualizerOnce();
+      return;
+    }
+    if (analyser && freqData) {
       analyser.getByteFrequencyData(freqData);
     }
-    drawMiniVisualizer();
-    drawFullRippleVisualizer(now);
+    if (!state.isFullOpen) {
+      drawMiniVisualizer();
+    } else if (state.fullStageMode === 'ripple') {
+      drawFullRippleVisualizer(now);
+    }
+    vizRafId = requestAnimationFrame(animateVisualizers);
   }
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      stopVisualizerLoop();
+    } else if (!audio.paused) {
+      startVisualizerLoop();
+    } else {
+      renderIdleVisualizerOnce();
+    }
+  });
 
   // --- Helpers ---
   function fmtTime(sec) {
@@ -992,6 +1115,7 @@
   }
 
   function openFullPlayer() {
+    requestAnimationFrame(() => renderIdleVisualizerOnce());
     state.isFullOpen = true;
     $('fullPlayerOverlay').classList.remove('hidden');
     applyFullStageMode();
@@ -1000,6 +1124,7 @@
   }
 
   function closeFullPlayer() {
+    requestAnimationFrame(() => renderIdleVisualizerOnce());
     state.isFullOpen = false;
     $('fullPlayerOverlay').classList.add('hidden');
   }
@@ -1695,13 +1820,15 @@
 
   // --- EQ Modal ---
   function renderEqModal() {
-    const presetsEl = $('eqPresets');
-    presetsEl.innerHTML = '';
+    const wusperEl = $('eqPresetsWusper');
+    const appleEl = $('eqPresetsApple');
+    wusperEl.innerHTML = '';
+    appleEl.innerHTML = '';
     for (const p of EQ_PRESETS) {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = `eq-preset-pill${state.eqPreset === p.id ? ' active' : ''}`;
-      b.textContent = p.name;
+      b.textContent = p.shortName || p.name;
       b.onclick = () => {
         state.eqPreset = p.id;
         state.eqGains = [...p.gains];
@@ -1711,7 +1838,7 @@
         savePrefs();
         renderEqModal();
       };
-      presetsEl.appendChild(b);
+      (p.category === 'apple' ? appleEl : wusperEl).appendChild(b);
     }
 
     const bandsEl = $('eqBands');
@@ -1722,7 +1849,7 @@
       row.className = 'eq-band-row';
       row.innerHTML = `
         <span class="eq-band-freq">${band.label}</span>
-        <input type="range" class="capsule-slider eq-slider" min="-12" max="12" step="0.5" value="${val}" />
+        <input type="range" class="capsule-slider eq-slider" min="-12" max="12" step="0.1" value="${val}" />
         <span class="eq-band-val">${val > 0 ? '+' : ''}${val.toFixed(1)} dB</span>
       `;
       const slider = row.querySelector('.eq-slider');
@@ -1736,7 +1863,7 @@
         ensureAudioGraph();
         applyEqGains();
         savePrefs();
-        presetsEl.querySelectorAll('.eq-preset-pill').forEach((el) => el.classList.remove('active'));
+        document.querySelectorAll('.eq-preset-pill').forEach((el) => el.classList.remove('active'));
       };
       bandsEl.appendChild(row);
     });
@@ -1780,12 +1907,45 @@
     applyEqGains();
   }
 
-  // --- Sleep Timer ---
+  // --- Sleep Timer (On-Demand, Zero Idle Polling) ---
+  let sleepTimerHandle = null;
+
+  function stopSleepTimerHandle() {
+    if (sleepTimerHandle !== null) {
+      clearInterval(sleepTimerHandle);
+      sleepTimerHandle = null;
+    }
+  }
+
+  function startSleepTimerHandle() {
+    stopSleepTimerHandle();
+    sleepTimerHandle = setInterval(() => {
+      if (!state.timerEndAt) { stopSleepTimerHandle(); return; }
+      const rem = state.timerEndAt - Date.now();
+      if (rem <= 0) {
+        state.timerEndAt = 0;
+        state.timerIdx = 0;
+        stopSleepTimerHandle();
+        $('timerLabel').textContent = '定時';
+        $('fullTimerLabel').textContent = '定時';
+        $('btnTimer').classList.remove('active');
+        $('btnFullTimer').classList.remove('active');
+        audio.pause();
+        toast('睡眠定時結束，已自動暫停');
+      } else {
+        const m = `${Math.ceil(rem / 60000)}m`;
+        $('timerLabel').textContent = m;
+        $('fullTimerLabel').textContent = m;
+      }
+    }, 5000);
+  }
+
   function cycleTimer() {
     state.timerIdx = (state.timerIdx + 1) % TIMERS.length;
     const mins = TIMERS[state.timerIdx];
     if (mins === 0) {
       state.timerEndAt = 0;
+      stopSleepTimerHandle();
       $('timerLabel').textContent = '定時';
       $('fullTimerLabel').textContent = '定時';
       $('btnTimer').classList.remove('active');
@@ -1793,6 +1953,7 @@
       toast('已取消睡眠定時');
     } else {
       state.timerEndAt = Date.now() + mins * 60000;
+      startSleepTimerHandle();
       $('timerLabel').textContent = `${mins}m`;
       $('fullTimerLabel').textContent = `${mins}m`;
       $('btnTimer').classList.add('active');
@@ -1800,25 +1961,6 @@
       toast(`將於 ${mins} 分鐘後暫停`);
     }
   }
-
-  setInterval(() => {
-    if (!state.timerEndAt) return;
-    const rem = state.timerEndAt - Date.now();
-    if (rem <= 0) {
-      state.timerEndAt = 0;
-      state.timerIdx = 0;
-      $('timerLabel').textContent = '定時';
-      $('fullTimerLabel').textContent = '定時';
-      $('btnTimer').classList.remove('active');
-      $('btnFullTimer').classList.remove('active');
-      audio.pause();
-      toast('睡眠定時結束，已自動暫停');
-    } else {
-      const m = `${Math.ceil(rem / 60000)}m`;
-      $('timerLabel').textContent = m;
-      $('fullTimerLabel').textContent = m;
-    }
-  }, 5000);
 
   // --- Events ---
   $('btnImportFiles').onclick = () => $('fileInput').click();
@@ -1933,7 +2075,7 @@
   $('btnEqToggle').onclick = () => { state.eqEnabled = !state.eqEnabled; ensureAudioGraph(); applyEqGains(); savePrefs(); };
   $('btnEqReset').onclick = () => {
     state.eqPreset = 'flat';
-    state.eqGains = [0, 0, 0, 0, 0];
+    state.eqGains = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     state.eqEnabled = true;
     ensureAudioGraph();
     applyEqGains();
@@ -1969,10 +2111,12 @@
     };
   });
 
+  let searchDebounce = null;
   $('searchInput').oninput = (e) => {
     state.search = e.target.value;
     $('btnClearSearch').classList.toggle('hidden', !state.search);
-    renderTrackList();
+    if (searchDebounce) clearTimeout(searchDebounce);
+    searchDebounce = setTimeout(() => renderTrackList(), 70);
   };
   $('btnClearSearch').onclick = () => {
     state.search = '';
@@ -2089,8 +2233,39 @@
   volumeBar.oninput = () => { state.volume = Number(volumeBar.value) / 100; state.muted = state.volume === 0; audio.volume = state.volume; savePrefs(); applyModeButtons(); };
   $('btnMute').onclick = () => { state.muted = !state.muted; audio.volume = state.muted ? 0 : state.volume; applyModeButtons(); };
 
-  audio.addEventListener('play', updatePlayButtonUI);
-  audio.addEventListener('pause', updatePlayButtonUI);
+  function syncMediaPositionState() {
+    if (!('mediaSession' in navigator) || !navigator.mediaSession.setPositionState) return;
+    if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
+    try {
+      navigator.mediaSession.setPositionState({
+        duration: audio.duration,
+        playbackRate: audio.playbackRate || 1,
+        position: Math.min(audio.duration, Math.max(0, audio.currentTime || 0))
+      });
+    } catch {}
+  }
+
+  audio.addEventListener('play', () => {
+    if (idleSuspendTimer) { clearTimeout(idleSuspendTimer); idleSuspendTimer = null; }
+    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+    updatePlayButtonUI();
+    startVisualizerLoop();
+    syncMediaPositionState();
+  });
+  audio.addEventListener('pause', () => {
+    updatePlayButtonUI();
+    stopVisualizerLoop();
+    renderIdleVisualizerOnce();
+    syncMediaPositionState();
+    if (idleSuspendTimer) clearTimeout(idleSuspendTimer);
+    idleSuspendTimer = setTimeout(() => {
+      if (audio.paused && audioCtx && audioCtx.state === 'running') {
+        audioCtx.suspend().catch(() => {});
+      }
+    }, 4000);
+  });
+  audio.addEventListener('seeked', syncMediaPositionState);
+  audio.addEventListener('ratechange', syncMediaPositionState);
   audio.addEventListener('timeupdate', () => {
     if (state.loopA >= 0 && state.loopB > state.loopA && audio.currentTime >= state.loopB) {
       audio.currentTime = state.loopA;

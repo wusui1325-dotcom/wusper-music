@@ -24,6 +24,7 @@ class LiveAudioMeterView @JvmOverloads constructor(
     var isPlayingProvider: () -> Boolean = { false }
 
     private var active = false
+    private var consumerRegistered = false
     private var smoothRms = 0f
     private var peakHold = 0f
     private var peakHoldTimer = 0f
@@ -47,13 +48,27 @@ class LiveAudioMeterView @JvmOverloads constructor(
         active = on
         removeCallbacks(tickRunnable)
         if (on) {
+            if (!consumerRegistered) {
+                AudioVisualizerBus.registerConsumer()
+                consumerRegistered = true
+            }
             lastFrameMs = SystemClock.uptimeMillis()
             postOnAnimation(tickRunnable)
+        } else {
+            if (consumerRegistered) {
+                AudioVisualizerBus.unregisterConsumer()
+                consumerRegistered = false
+            }
         }
     }
 
     override fun onDetachedFromWindow() {
         removeCallbacks(tickRunnable)
+        if (consumerRegistered) {
+            AudioVisualizerBus.unregisterConsumer()
+            consumerRegistered = false
+        }
+        active = false
         super.onDetachedFromWindow()
     }
 

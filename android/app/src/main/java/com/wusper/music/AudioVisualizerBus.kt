@@ -1,6 +1,7 @@
 package com.wusper.music
 
 import android.content.Context
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import kotlin.math.log10
 import kotlin.math.sqrt
@@ -22,7 +23,7 @@ data class VisualizerParams(
     var beatPulseScale: Float = 1.20f,   // 節拍脈衝縮放 1.20
     // 光效與軌跡氛圍
     var trail: Float = 0.92f,            // 殘影軌跡 (Trail) 0.92
-    var glow: Float = 0f,                // 發光輝度 (Glow) 0 px
+    var glow: Float = 0f,                // 發光輝度 (Glow) 0 px (純現代建築風格預設關閉)
     var beatShake: Float = 1.00f,        // 節拍鏡頭微震 1.00
     var showGrid: Boolean = false,       // 建築參考格線 OFF
     var showPeakCaps: Boolean = true,    // 峰值殘留頂帽 ON
@@ -33,6 +34,7 @@ data class VisualizerParams(
 object AudioVisualizerBus {
     private const val RING_SIZE = 32768 // Power of 2; ~680ms at 48kHz contiguous PCM
     private val ringBuffer = FloatArray(RING_SIZE)
+    private val activeConsumers = AtomicInteger(0)
 
     @Volatile
     private var writePos = 0
@@ -86,6 +88,43 @@ object AudioVisualizerBus {
 
     val params = VisualizerParams()
 
+    /**
+     * True only when at least one foreground visual consumer (Visualizer or Live Meter)
+     * is currently visible and animating. When false (background playback, screen off,
+     * or cover-art mode), the audio sink skips all PCM decoding and FFT buffer writes.
+     */
+    val hasActiveConsumer: Boolean
+        get() = activeConsumers.get() > 0
+
+    fun registerConsumer() {
+        activeConsumers.incrementAndGet()
+    }
+
+    fun unregisterConsumer() {
+        val next = activeConsumers.decrementAndGet()
+        if (next < 0) {
+            activeConsumers.set(0)
+        }
+        if (activeConsumers.get() == 0) {
+            liveRms = 0f
+            livePeak = 0f
+            liveRmsDb = -96f
+            livePeakDb = -96f
+        }
+    }
+
+    fun updateFormatMetadata(
+        sampleRate: Int,
+        channels: Int,
+        bitDepth: Int,
+        encodingName: String = ""
+    ) {
+        if (sampleRate > 0) livePcmSampleRate = sampleRate
+        if (channels > 0) livePcmChannels = channels
+        if (bitDepth > 0) livePcmBitDepth = bitDepth
+        if (encodingName.isNotBlank()) livePcmEncodingName = encodingName
+    }
+
     fun setPlaybackActive(active: Boolean) {
         isPlaybackActive = active
         if (!active) {
@@ -114,7 +153,7 @@ object AudioVisualizerBus {
         bitDepth: Int,
         encodingName: String = ""
     ) {
-        if (count <= 0) return
+        if (count <= 0 || !hasActiveConsumer) return
         livePcmSampleRate = if (sampleRate > 0) sampleRate else 48000
         livePcmChannels = if (channels > 0) channels else 2
         livePcmBitDepth = if (bitDepth > 0) bitDepth else 16

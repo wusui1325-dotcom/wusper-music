@@ -5,15 +5,15 @@
         <selector>
             <item android:state_selected="true">
                 <shape android:shape="rectangle">
-                    <solid android:color="@color/surface" />
-                    <stroke android:width="1.2dp" android:color="@color/fg" />
-                    <corners android:radius="16dp" />
+                    <solid android:color="@color/surface_2" />
+                    <stroke android:width="0.8dp" android:color="@color/border_strong" />
+                    <corners android:radius="18dp" />
                 </shape>
             </item>
             <item>
                 <shape android:shape="rectangle">
                     <solid android:color="@android:color/transparent" />
-                    <corners android:radius="16dp" />
+                    <corners android:radius="18dp" />
                 </shape>
             </item>
         </selector>

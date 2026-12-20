@@ -3,6 +3,7 @@ package com.wusper.music
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.Handler
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -11,6 +12,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DecoderReuseEvaluation
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
@@ -81,33 +83,43 @@ private class VisualizerAudioBufferSink : TeeAudioProcessor.AudioBufferSink {
     @Volatile private var sampleRateHz: Int = 48000
     @Volatile private var channelCount: Int = 2
     @Volatile private var encoding: Int = C.ENCODING_PCM_16BIT
-    private var monoScratch = FloatArray(4096)
+    private var monoScratch = FloatArray(0)
+
+    private fun encodingInfo(enc: Int): Pair<Int, String> = when (enc) {
+        C.ENCODING_PCM_8BIT -> 1 to "PCM 8-bit"
+        C.ENCODING_PCM_16BIT -> 2 to "PCM 16-bit LE"
+        C.ENCODING_PCM_24BIT -> 3 to "PCM 24-bit LE"
+        C.ENCODING_PCM_24BIT_BIG_ENDIAN -> 3 to "PCM 24-bit BE"
+        C.ENCODING_PCM_32BIT -> 4 to "PCM 32-bit LE"
+        C.ENCODING_PCM_32BIT_BIG_ENDIAN -> 4 to "PCM 32-bit BE"
+        C.ENCODING_PCM_FLOAT -> 4 to "PCM 32-bit Float"
+        else -> 0 to ""
+    }
 
     override fun flush(sampleRateHz: Int, channelCount: Int, encoding: Int) {
-        this.sampleRateHz = if (sampleRateHz > 0) sampleRateHz else 48000
-        this.channelCount = channelCount.coerceAtLeast(1)
+        val sr = if (sampleRateHz > 0) sampleRateHz else 48000
+        val ch = channelCount.coerceAtLeast(1)
+        this.sampleRateHz = sr
+        this.channelCount = ch
         this.encoding = encoding
+        val (bps, encName) = encodingInfo(encoding)
+        if (bps > 0) {
+            AudioVisualizerBus.updateFormatMetadata(sr, ch, bps * 8, encName)
+        }
         AudioVisualizerBus.clear()
     }
 
     override fun handleBuffer(buffer: ByteBuffer) {
+        // Fast-path zero-cost bypass during background playback, screen off, or cover-art mode
+        if (!AudioVisualizerBus.hasActiveConsumer) return
+
         val remaining = buffer.remaining()
         if (remaining <= 0) return
 
         val chCount = channelCount.coerceAtLeast(1)
         val enc = encoding
-        val bytesPerSample: Int
-        val encodingName: String
-        when (enc) {
-            C.ENCODING_PCM_8BIT -> { bytesPerSample = 1; encodingName = "PCM 8-bit" }
-            C.ENCODING_PCM_16BIT -> { bytesPerSample = 2; encodingName = "PCM 16-bit LE" }
-            C.ENCODING_PCM_24BIT -> { bytesPerSample = 3; encodingName = "PCM 24-bit LE" }
-            C.ENCODING_PCM_24BIT_BIG_ENDIAN -> { bytesPerSample = 3; encodingName = "PCM 24-bit BE" }
-            C.ENCODING_PCM_32BIT -> { bytesPerSample = 4; encodingName = "PCM 32-bit LE" }
-            C.ENCODING_PCM_32BIT_BIG_ENDIAN -> { bytesPerSample = 4; encodingName = "PCM 32-bit BE" }
-            C.ENCODING_PCM_FLOAT -> { bytesPerSample = 4; encodingName = "PCM 32-bit Float" }
-            else -> return
-        }
+        val (bytesPerSample, encodingName) = encodingInfo(enc)
+        if (bytesPerSample <= 0) return
 
         val dup = buffer.duplicate()
         val isBigEndian = enc == C.ENCODING_PCM_24BIT_BIG_ENDIAN || enc == C.ENCODING_PCM_32BIT_BIG_ENDIAN
@@ -173,12 +185,14 @@ class PlaybackService : MediaSessionService() {
         @Volatile
         private var activePlayerRef: ExoPlayer? = null
 
+        @Volatile
+        private var playerHandlerRef: Handler? = null
+
         fun setSkipSilence(enabled: Boolean) {
             val p = activePlayerRef ?: return
-            p.applicationLooper.let { looper ->
-                android.os.Handler(looper).post {
-                    try { p.skipSilenceEnabled = enabled } catch (_: Exception) {}
-                }
+            val h = playerHandlerRef ?: Handler(p.applicationLooper).also { playerHandlerRef = it }
+            h.post {
+                try { p.skipSilenceEnabled = enabled } catch (_: Exception) {}
             }
         }
     }
@@ -228,10 +242,8 @@ class PlaybackService : MediaSessionService() {
             .setSpatializationBehavior(C.SPATIALIZATION_BEHAVIOR_AUTO)
             .build()
 
-        // IMPORTANT: In Media3 DefaultAudioSink, setEnableFloatOutput(true) routes 24-bit/32-bit
-        // Hi-Res PCM to toFloatPcmAvailableAudioProcessors, which bypasses all custom AudioProcessors!
-        // Keeping enableFloatOutput = false guarantees TeeAudioProcessor ALWAYS receives 100% of
-        // decoded PCM buffers for 16-bit, 24-bit Hi-Res FLAC/WAV/ALAC, MP3, AAC, Opus, etc.
+        // TeeAudioProcessor passes PCM to VisualizerAudioBufferSink, which performs an immediate
+        // zero-cost early return whenever no foreground visualizer/meter is active.
         val teeProcessor = TeeAudioProcessor(VisualizerAudioBufferSink())
 
         val renderersFactory = object : DefaultRenderersFactory(this) {
@@ -249,13 +261,25 @@ class PlaybackService : MediaSessionService() {
         }.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
             .setEnableDecoderFallback(true)
 
+        // Audio-tuned LoadControl: larger steady-state buffer reduces CPU wakeups in background playback
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                15_000, // minBufferMs
+                60_000, // maxBufferMs
+                1_500,  // bufferForPlaybackMs
+                3_000   // bufferForPlaybackAfterRebufferMs
+            )
+            .build()
+
         val player = ExoPlayer.Builder(this, renderersFactory)
+            .setLoadControl(loadControl)
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
 
         activePlayerRef = player
+        playerHandlerRef = Handler(player.applicationLooper)
         AudioEqEngine.attachToSession(this, player.audioSessionId)
         player.skipSilenceEnabled = AudioEqEngine.skipSilence
 
@@ -337,6 +361,7 @@ class PlaybackService : MediaSessionService() {
             release()
         }
         activePlayerRef = null
+        playerHandlerRef = null
         mediaSession = null
         super.onDestroy()
     }

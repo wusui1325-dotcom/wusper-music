@@ -5,7 +5,7 @@
     android:layout_height="match_parent"
     android:background="@drawable/bg_card"
     android:orientation="vertical"
-    android:padding="18dp">
+    android:padding="20dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -20,15 +20,28 @@
             android:src="@drawable/ic_eq"
             app:tint="@color/fg" />
 
-        <TextView
+        <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
+            android:layout_marginStart="10dp"
             android:layout_weight="1"
-            android:text="音效與 DSP 控制台"
-            android:textColor="@color/fg"
-            android:textSize="15sp"
-            android:textStyle="bold" />
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="音效與 DSP 控制台"
+                android:textColor="@color/fg"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="10 段等化器 · 含 Apple Music 官方調音"
+                android:textColor="@color/fg_muted"
+                android:textSize="11sp" />
+        </LinearLayout>
 
         <TextView
             android:id="@+id/btnEqMasterToggle"
@@ -46,7 +59,7 @@
     <ScrollView
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_marginTop="12dp"
+        android:layout_marginTop="14dp"
         android:layout_weight="1"
         android:fadeScrollbars="false"
         android:scrollbars="vertical">
@@ -55,6 +68,16 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="6dp"
+                android:letterSpacing="0.06"
+                android:text="精選調音"
+                android:textColor="@color/fg_muted"
+                android:textSize="11sp"
+                android:textStyle="bold" />
 
             <HorizontalScrollView
                 android:layout_width="match_parent"
@@ -68,14 +91,38 @@
                     android:orientation="horizontal" />
             </HorizontalScrollView>
 
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:layout_marginBottom="6dp"
+                android:letterSpacing="0.06"
+                android:text="APPLE MUSIC 調音"
+                android:textColor="@color/fg_muted"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <HorizontalScrollView
+                android:id="@+id/eqApplePresetScroll"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:scrollbars="none">
+
+                <LinearLayout
+                    android:id="@+id/eqApplePresetRow"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal" />
+            </HorizontalScrollView>
+
             <LinearLayout
                 android:id="@+id/eqBandsContainer"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
+                android:layout_marginTop="14dp"
                 android:background="@drawable/bg_capsule_surface"
                 android:orientation="vertical"
-                android:padding="12dp" />
+                android:padding="14dp" />
 
             <!-- Extra DSP: Bass Boost / 3D Virtualizer / Pitch / Skip Silence -->
             <LinearLayout
@@ -207,7 +254,7 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="12dp"
+        android:layout_marginTop="14dp"
         android:gravity="end"
         android:orientation="horizontal">
 
@@ -216,7 +263,7 @@
             android:layout_width="wrap_content"
             android:layout_height="36dp"
             android:layout_marginEnd="8dp"
-            android:background="@drawable/bg_capsule_surface"
+            android:background="@drawable/bg_pill_selectable"
             android:gravity="center"
             android:paddingHorizontal="16dp"
             android:text="重設原音"
@@ -230,7 +277,7 @@
             android:layout_height="36dp"
             android:background="@drawable/bg_pill_primary"
             android:gravity="center"
-            android:paddingHorizontal="18dp"
+            android:paddingHorizontal="20dp"
             android:text="完成"
             android:textColor="@color/accent_fg"
             android:textSize="12.5sp"

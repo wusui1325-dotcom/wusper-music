@@ -6,7 +6,7 @@
   <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate, max-age=0" />
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
-  <meta name="theme-color" content="#080808" id="metaThemeColor" />
+  <meta name="theme-color" content="#0D0E10" id="metaThemeColor" />
   <meta name="description" content="Wusper Music — 輕量、零廣告、快速啟動的現代黑白平面流線體音樂播放器，支援無損/杜比、波紋視覺化、即時碼率、Media Info、EQ、播放清單與平板適配" />
   <title>Wusper Music</title>
   <link rel="icon" type="image/svg+xml" href="/icon.svg" />
@@ -28,7 +28,7 @@
         </span>
         <div class="brand-text">
           <h1>Wusper Music</h1>
-          <span class="brand-sub">MONO · HI-RES · ZERO ADS</span>
+          <span class="brand-sub">SPATIAL · HI-RES · ZERO ADS</span>
         </div>
       </div>
 
@@ -132,7 +132,7 @@
               <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/><path d="M12 3a9 9 0 0 1 9 9"/></svg>
             </div>
             <h2 id="emptyTitle">純粹聆聽，零干擾</h2>
-            <p id="emptyDesc">拖放 FLAC / WAV / ALAC / Dolby (AC3/EC3) / MP3 / M4A / OGG 到此處，自動解析音質與取樣率，支援播放清單、波紋視覺化、5 段 EQ 與平板雙欄模式。</p>
+            <p id="emptyDesc">拖放 FLAC / WAV / ALAC / Dolby (AC3/EC3) / MP3 / M4A / OGG 到此處，自動解析音質與取樣率，支援播放清單、波紋視覺化、10 段 EQ（含 Apple Music 調音） 與平板雙欄模式。</p>
             <div class="empty-actions" id="emptyActions">
               <button class="pill-btn primary" id="btnEmptyImport">
                 <svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
@@ -223,7 +223,7 @@
             <button class="chip-btn" id="btnAbLoop" title="A-B 區間循環">
               <span id="abLoopLabel">A-B</span>
             </button>
-            <button class="chip-btn" id="btnEq" title="開啟 5 段等化器">
+            <button class="chip-btn" id="btnEq" title="開啟 10 段等化器（含 Apple Music 調音）">
               <svg class="ico xs" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>
               <span id="eqLabel">EQ 原音</span>
             </button>
@@ -339,7 +339,7 @@
             <button class="chip-btn" id="btnFullAbLoop" title="A-B 區間循環">
               <span id="fullAbLoopLabel">A-B</span>
             </button>
-            <button class="chip-btn" id="btnFullEqChip" title="開啟 5 段等化器">
+            <button class="chip-btn" id="btnFullEqChip" title="開啟 10 段等化器（含 Apple Music 調音）">
               <svg class="ico xs" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>
               <span id="fullEqLabel">EQ 原音</span>
             </button>
@@ -419,13 +419,13 @@
     </div>
   </div>
 
-  <!-- 5-Band Interactive Equalizer Modal -->
+  <!-- 10-Band Interactive Equalizer Modal (Wusper + Apple Music) -->
   <div class="modal-backdrop hidden" id="eqModal" role="dialog" aria-modal="true" aria-labelledby="eqModalTitle">
     <div class="modal-card eq-modal-card">
       <div class="modal-head">
         <h3 id="eqModalTitle">
           <svg class="ico" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>
-          <span>5 段等化器 (EQ)</span>
+          <span>10 段等化器 · Apple Music 調音</span>
         </h3>
         <div class="eq-head-actions">
           <button class="pill-btn sm" id="btnEqToggle">
@@ -438,9 +438,21 @@
         </div>
       </div>
 
-      <div class="eq-presets" id="eqPresets"></div>
-
-      <div class="eq-bands" id="eqBands"></div>
+      <div class="eq-scroll-body">
+        <div>
+          <div class="eq-section-title">精選調音</div>
+          <div class="eq-presets" id="eqPresetsWusper"></div>
+        </div>
+        <div>
+          <div class="eq-section-title">Apple Music 官方調音</div>
+          <div class="eq-presets" id="eqPresetsApple"></div>
+        </div>
+        <div class="eq-meta-note">
+          <span>10 段倍頻程 · 32 Hz – 16 kHz</span>
+          <span id="eqDspHint">自動防破音電平保護</span>
+        </div>
+        <div class="eq-bands" id="eqBands"></div>
+      </div>
 
       <div class="modal-actions">
         <button type="button" class="pill-btn sm" id="btnEqReset">

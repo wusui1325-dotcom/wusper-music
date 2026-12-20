@@ -1,12 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="bg">#080808</color>
-    <color name="surface">#121212</color>
-    <color name="surface_2">#1C1C1C</color>
-    <color name="fg">#F5F5F5</color>
-    <color name="fg_muted">#8E8E93</color>
-    <color name="border">#1FFFFFFF</color>
-    <color name="border_strong">#42FFFFFF</color>
-    <color name="accent">#FFFFFF</color>
-    <color name="accent_fg">#080808</color>
+    <!-- Modern Spatial Luxury · Dark (Architectural Obsidian & Matte Graphite) -->
+    <color name="bg">#0D0E10</color>
+    <color name="surface">#15171B</color>
+    <color name="surface_2">#1D2026</color>
+    <color name="fg">#F3F2EE</color>
+    <color name="fg_muted">#8C9099</color>
+    <color name="border">#14FFFFFF</color>
+    <color name="border_strong">#29FFFFFF</color>
+    <color name="accent">#EBE9E4</color>
+    <color name="accent_fg">#0E0F12</color>
 </resources>
